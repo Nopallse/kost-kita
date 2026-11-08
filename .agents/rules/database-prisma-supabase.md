@@ -4,6 +4,7 @@
 - Prisma is the approved ORM.
 - Inspect installed Prisma version before configuring Supabase integration.
 - For the current Prisma 6 / Vercel runtime, use the Transaction pooler (6543) with pgbouncer=true and a bounded connection_limit.
+- For persistent local dev / next start, use Session pooler (5432) without pgbouncer=true and with connection_limit=5; keep the Vercel environment on Transaction pooler.
 - Use the Session pooler (5432) for Prisma CLI and migrations on IPv4, or a direct connection on IPv6.
 - Copy the exact pooler hostname and username from the project's Connect dialog.
 - Keep schema=kostkita on both URLs; keep the schema outside Supabase Data API exposed schemas.

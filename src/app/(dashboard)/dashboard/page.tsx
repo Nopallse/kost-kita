@@ -1,11 +1,10 @@
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatIDR, formatNetBalance } from "@/lib/utils";
-import { getHouseholdBalanceSummary } from "@/lib/balance-service";
+import { getDashboardData } from "@/lib/dashboard-service";
 import { getHouseholdContext } from "@/lib/active-household";
 import { SpendingChart } from "@/components/dashboard/spending-chart";
 import { SharedVsPersonalChart } from "@/components/dashboard/shared-vs-personal-chart";
@@ -21,8 +20,8 @@ import {
   ShieldCheck,
   BarChart3,
 } from "lucide-react";
-import Link from "next/link";
-import { TransactionStatus, SplitType } from "@prisma/client";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
+import { TransactionStatus } from "@prisma/client";
 
 export default async function DashboardPage() {
   const session = await auth();
@@ -93,18 +92,9 @@ export default async function DashboardPage() {
     );
   }
 
-  const household = await prisma.household.findUniqueOrThrow({
-    where: { id: activeMembership.householdId },
-    include: {
-      members: {
-        where: { isActive: true },
-        include: { user: { select: { name: true, email: true } } },
-      },
-    },
-  });
+  const household = activeMembership.household;
 
-  // 1. Fetch balance data
-  const balanceData = await getHouseholdBalanceSummary(
+  const { balanceData, recentTransactions, splitTotals } = await getDashboardData(
     household.id,
     session.user.id
   );
@@ -117,52 +107,7 @@ export default async function DashboardPage() {
     ? formatNetBalance(currentUserPosition.netBalance)
     : { formatted: formatIDR(0), isPositive: false, isNegative: false, isZero: true };
 
-  // 2. Fetch Recent Transactions & Split Proportions
-  const recentTransactions = await prisma.transaction.findMany({
-    where: {
-      householdId: household.id,
-    },
-    include: {
-      creator: {
-        include: { user: { select: { name: true } } },
-      },
-      items: true,
-      payments: {
-        include: {
-          member: {
-            include: { user: { select: { name: true } } },
-          },
-        },
-      },
-    },
-    orderBy: { date: "desc" },
-    take: 5,
-  });
-
-  // Calculate Proportion of Shared vs Personal vs Custom
-  const allItems = await prisma.transactionItem.findMany({
-    where: {
-      transaction: {
-        householdId: household.id,
-        status: TransactionStatus.CONFIRMED,
-      },
-    },
-    select: {
-      splitType: true,
-      subtotal: true,
-    },
-  });
-
-  let sharedTotal = 0n;
-  let personalTotal = 0n;
-  let customTotal = 0n;
-
-  for (const item of allItems) {
-    const amt = item.subtotal;
-    if (item.splitType === SplitType.SHARED) sharedTotal += amt;
-    else if (item.splitType === SplitType.PERSONAL) personalTotal += amt;
-    else if (item.splitType === SplitType.CUSTOM) customTotal += amt;
-  }
+  const { shared: sharedTotal, personal: personalTotal, custom: customTotal } = splitTotals;
 
   // Monthly Spending Trend Data for Chart
   const spendingTrendData = recentTransactions
@@ -196,7 +141,7 @@ export default async function DashboardPage() {
             {household.name}
           </h1>
           <p className="text-xs text-stone-500 mt-0.5">
-            Kode Undangan: <span className="font-mono font-medium text-stone-800 select-all">{household.inviteCode}</span> • {household.members.length} Anggota
+            Kode Undangan: <span className="font-mono font-medium text-stone-800 select-all">{household.inviteCode}</span> • {balanceData.enrichedPositions.filter((member) => member.isActive).length} Anggota
           </p>
         </div>
 
@@ -451,7 +396,7 @@ export default async function DashboardPage() {
                           {tx.title}
                         </div>
                         <div className="text-[11px] text-stone-400 mt-0.5">
-                          {dateStr} • {tx.items.length} item • oleh{" "}
+                          {dateStr} • {tx._count.items} item • oleh{" "}
                           {tx.creator.nickname || tx.creator.user.name}
                         </div>
                       </div>

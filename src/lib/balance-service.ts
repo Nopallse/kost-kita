@@ -39,10 +39,8 @@ export async function getHouseholdBalanceSummary(
   householdId: string,
   currentUserId?: string
 ): Promise<HouseholdBalanceData> {
-  return prisma.$transaction(
-    (tx) => getHouseholdBalanceSummaryInTransaction(tx, householdId, currentUserId),
-    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
-  );
+  const rows = await readBalanceSnapshot(prisma, householdId);
+  return buildHouseholdBalanceSummary(householdId, currentUserId, rows);
 }
 
 export async function getHouseholdBalanceSummaryInTransaction(
@@ -50,16 +48,97 @@ export async function getHouseholdBalanceSummaryInTransaction(
   householdId: string,
   currentUserId?: string
 ): Promise<HouseholdBalanceData> {
-  // Departed members retain their identity and all historical obligations.
-  const members = await tx.householdMember.findMany({
-    where: { householdId },
-    include: {
-      user: {
-        select: { id: true, name: true, email: true },
-      },
+  const rows = await readBalanceSnapshot(tx, householdId);
+  return buildHouseholdBalanceSummary(householdId, currentUserId, rows);
+}
+
+const balanceSnapshotSelect = {
+  members: {
+    // Departed members retain their identity and all historical obligations.
+    select: {
+      id: true,
+      nickname: true,
+      userId: true,
+      role: true,
+      isActive: true,
+      user: { select: { name: true, email: true } },
     },
     orderBy: { joinedAt: "asc" },
+  },
+  transactions: {
+    where: { status: TransactionStatus.CONFIRMED },
+    select: {
+      id: true,
+      householdId: true,
+      title: true,
+      date: true,
+      status: true,
+      totalAmount: true,
+      items: {
+        select: {
+          id: true,
+          name: true,
+          quantity: true,
+          unitPrice: true,
+          subtotal: true,
+          splitType: true,
+          allocations: { select: { memberId: true, amount: true } },
+        },
+      },
+      payments: { select: { memberId: true, amount: true } },
+    },
+  },
+  settlements: {
+    where: { status: SettlementStatus.CONFIRMED },
+    select: {
+      id: true,
+      householdId: true,
+      payerMemberId: true,
+      payeeMemberId: true,
+      amount: true,
+      status: true,
+      confirmedAt: true,
+    },
+  },
+  _count: {
+    select: { settlements: { where: { status: SettlementStatus.PENDING } } },
+  },
+} satisfies Prisma.HouseholdSelect;
+
+async function readBalanceSnapshot(
+  tx: Prisma.TransactionClient,
+  householdId: string
+): Promise<BalanceReadRows> {
+  // One SELECT gives every relation the same PostgreSQL statement snapshot.
+  // Explicit joins prevent separate reads and transaction-control round trips.
+  // A caller's transaction still supplies its own isolation and pending writes.
+  const household = await tx.household.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: householdId },
+    select: balanceSnapshotSelect,
   });
+
+  return [
+    household?.members ?? [],
+    household?.transactions ?? [],
+    household?.settlements ?? [],
+    household?._count.settlements ?? 0,
+  ];
+}
+
+type BalanceSnapshot = Prisma.HouseholdGetPayload<{ select: typeof balanceSnapshotSelect }>;
+type BalanceReadRows = [
+  members: BalanceSnapshot["members"],
+  transactions: BalanceSnapshot["transactions"],
+  settlements: BalanceSnapshot["settlements"],
+  pendingCount: number,
+];
+
+function buildHouseholdBalanceSummary(
+  householdId: string,
+  currentUserId: string | undefined,
+  [members, dbTransactions, dbConfirmedSettlements, pendingCount]: BalanceReadRows
+): HouseholdBalanceData {
 
   const memberIds = members.map((m) => m.id);
   const memberMap = new Map(
@@ -75,29 +154,13 @@ export async function getHouseholdBalanceSummaryInTransaction(
     ])
   );
 
-  // 2. Fetch confirmed transactions with items, allocations, payments
-  const dbTransactions = await tx.transaction.findMany({
-    where: {
-      householdId,
-      status: TransactionStatus.CONFIRMED,
-    },
-    include: {
-      items: {
-        include: {
-          allocations: true,
-        },
-      },
-      payments: true,
-    },
-  });
-
   // Map to pure DomainTransactions
   const domainTransactions: DomainTransaction[] = dbTransactions.map((tx) => ({
     id: tx.id,
     householdId: tx.householdId,
     title: tx.title,
     date: tx.date,
-    status: tx.status as "CONFIRMED" | "VOIDED",
+    status: tx.status,
     totalAmount: tx.totalAmount,
     items: tx.items.map((item) => ({
       id: item.id,
@@ -105,7 +168,7 @@ export async function getHouseholdBalanceSummaryInTransaction(
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       subtotal: item.subtotal,
-      splitType: item.splitType as "SHARED" | "PERSONAL" | "CUSTOM",
+      splitType: item.splitType,
       allocations: item.allocations.map((a) => ({
         memberId: a.memberId,
         amount: a.amount,
@@ -117,29 +180,13 @@ export async function getHouseholdBalanceSummaryInTransaction(
     })),
   }));
 
-  // 3. Fetch settlements
-  const [dbConfirmedSettlements, pendingCount] = await Promise.all([
-    tx.settlement.findMany({
-      where: {
-        householdId,
-        status: SettlementStatus.CONFIRMED,
-      },
-    }),
-    tx.settlement.count({
-      where: {
-        householdId,
-        status: SettlementStatus.PENDING,
-      },
-    }),
-  ]);
-
   const domainSettlements: DomainSettlement[] = dbConfirmedSettlements.map((s) => ({
     id: s.id,
     householdId: s.householdId,
     payerMemberId: s.payerMemberId,
     payeeMemberId: s.payeeMemberId,
     amount: s.amount,
-    status: s.status as "PENDING" | "CONFIRMED" | "REJECTED",
+    status: s.status,
     confirmedAt: s.confirmedAt,
   }));
 

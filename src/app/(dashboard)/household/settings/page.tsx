@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Building2, KeyRound, RefreshCw, Save } from "lucide-react";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 import { SettingsForm } from "@/components/household/settings-form";
 import { getHouseholdContext } from "@/lib/active-household";
 

@@ -18,7 +18,7 @@ import {
   FileText,
   History,
 } from "lucide-react";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 import { TransactionStatus } from "@prisma/client";
 import { getHouseholdContext } from "@/lib/active-household";
 

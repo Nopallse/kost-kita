@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 import { getHouseholdContext } from "@/lib/active-household";
 import { getHouseholdBalanceSummary } from "@/lib/balance-service";
 import { formatIDR, formatNetBalance } from "@/lib/utils";

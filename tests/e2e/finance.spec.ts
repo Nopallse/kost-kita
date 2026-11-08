@@ -8,9 +8,52 @@ async function login(page: Page, email: string) {
   await page.getByRole("button", { name: "Masuk", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 }
+
+async function expectPrivateTransactionHidden(page: Page, transactionId: string, title: string) {
+  const response = await page.request.get(`/transactions/${transactionId}`);
+  // A streamed loading shell can send 200 before Next renders notFound().
+  // Verify the final denial and absence of private data, not only the status.
+  expect([200, 404]).toContain(response.status());
+  const html = await response.text();
+  expect(html).toContain("Buku kas tidak menemukan entri ini");
+  expect(html).not.toContain(title);
+  expect(html).toContain('name="robots" content="noindex"');
+}
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=", "base64");
 
 test.afterAll(async () => { await testDb.$disconnect(); });
+
+test("paginasi dan jumlah transaksi tetap tepat dengan beberapa item dan pembayar", async ({ page }) => {
+  const fixture = await seedHouseholds();
+  const purchase = (title: string, householdId = fixture.houseA.id, memberId = fixture.aliceMember.id) => testDb.transaction.create({ data: {
+    householdId, creatorMemberId: memberId, title, date: new Date("2026-11-07T00:00:00Z"), totalAmount: 101n,
+    items: { create: [50n, 51n].map((amount) => ({
+      name: "Item paginasi", quantity: 1, unitPrice: amount, subtotal: amount, splitType: "PERSONAL",
+      allocations: { create: { memberId, amount } },
+    })) },
+    payments: { create: householdId === fixture.houseA.id
+      ? [{ memberId: fixture.aliceMember.id, amount: 60n }, { memberId: fixture.bobMember.id, amount: 41n }]
+      : [{ memberId, amount: 101n }] },
+  } });
+  await Promise.all(Array.from({ length: 22 }, (_, index) => purchase(`Paginasi uji ${index}`)));
+  await purchase("Tidak cocok filter");
+  await purchase("Paginasi uji household lain", fixture.houseB.id, fixture.houseB.members.find((member) => member.userId === fixture.alice.id)!.id);
+  await login(page, fixture.alice.email);
+  await page.goto("/transactions?q=Paginasi+uji");
+  await expect(page.getByText("22 transaksi · halaman 1 dari 2", { exact: true })).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(20);
+  await expect(page.locator("tbody tr").first()).toContainText("2 item");
+  await expect(page.locator("tbody tr").first()).toContainText("Alice");
+  await expect(page.locator("tbody tr").first()).toContainText("Budi");
+  await expect(page.getByRole("table").locator("tbody")).not.toContainText("household lain");
+  await page.getByRole("link", { name: "Berikutnya", exact: true }).click();
+  await expect(page.getByText("22 transaksi · halaman 2 dari 2", { exact: true })).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(2);
+  await page.goto("/transactions?status=INVALID");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("0 transaksi · halaman 1 dari 1", { exact: true })).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(0);
+});
 
 test("catat belanja, periksa saldo, edit dengan riwayat versi", async ({ page }, testInfo) => {
   const fixture = await seedHouseholds();
@@ -93,11 +136,11 @@ test("household aktif membatasi pencarian, laporan, ekspor dan detail", async ({
   const download = await page.request.get("/api/export?month=2026-11&status=CONFIRMED");
   const csv = await download.text();
   expect(csv).toContain("Belanja khusus rumah B"); expect(csv).not.toContain("Belanja khusus rumah A");
-  expect((await page.request.get(`/transactions/${rowA.id}`)).status()).toBe(404);
+  await expectPrivateTransactionHidden(page, rowA.id, "Belanja khusus rumah A");
   const other = await browser.newContext();
   const otherPage = await other.newPage();
   await login(otherPage, fixture.outsider.email);
-  expect((await otherPage.request.get(`/transactions/${rowA.id}`)).status()).toBe(404);
+  await expectPrivateTransactionHidden(otherPage, rowA.id, "Belanja khusus rumah A");
   await other.close();
   await expect(page.getByRole("link", { name: "Pelunasan", exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("monthly-report.png"), fullPage: true });

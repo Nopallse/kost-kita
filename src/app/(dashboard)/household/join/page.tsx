@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, KeyRound, Loader2, UserPlus } from "lucide-react";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 
 export default function JoinHouseholdPage() {
   const router = useRouter();

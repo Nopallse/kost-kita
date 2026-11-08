@@ -18,7 +18,7 @@ import {
   Send,
   Calendar,
 } from "lucide-react";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 import { SettlementStatus } from "@prisma/client";
 import { getHouseholdContext } from "@/lib/active-household";
 

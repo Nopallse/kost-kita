@@ -1,5 +1,4 @@
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
 import { getHouseholdBalanceSummary } from "@/lib/balance-service";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +18,7 @@ import {
   Receipt,
   User,
 } from "lucide-react";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 import { getHouseholdContext } from "@/lib/active-household";
 
 export default async function BalancesPage() {
@@ -35,14 +34,7 @@ export default async function BalancesPage() {
     redirect("/dashboard");
   }
 
-  const household = await prisma.household.findUniqueOrThrow({
-    where: { id: membership.householdId },
-    include: {
-      members: {
-        include: { user: { select: { name: true, email: true } } },
-      },
-    },
-  });
+  const household = membership.household;
 
   // Calculate canonical balance summary & simplified debts
   const balanceData = await getHouseholdBalanceSummary(
@@ -54,10 +46,10 @@ export default async function BalancesPage() {
     (p) => p.isCurrentUser
   );
 
-  const currentMemberOptions = household.members.map((m) => ({
-    id: m.id,
-    name: m.nickname || m.user.name || m.user.email?.split("@")[0] || "Anggota",
-    isActive: m.isActive,
+  const currentMemberOptions = balanceData.enrichedPositions.map((member) => ({
+    id: member.memberId,
+    name: member.name,
+    isActive: member.isActive,
   }));
 
   const userNetInfo = currentUserPosition

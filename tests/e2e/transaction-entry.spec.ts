@@ -104,7 +104,10 @@ test("foto tidak valid ditolak dan pilihan dapat diakses dengan keyboard", async
   const fixture = await openTransaction(page);
   const assistant = page.getByRole("region", { name: "Cara mencatat pengeluaran" });
   await expect(page.getByLabel("Ambil foto struk", { exact: true })).toHaveAttribute("capture", "environment");
-  await page.getByLabel("Pilih foto struk", { exact: true }).setInputFiles({ name: "bukti.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
+  // Use the real button so a streamed form is hydrated before file selection.
+  const fileChooser = page.waitForEvent("filechooser");
+  await assistant.getByRole("button", { name: "Pilih foto", exact: true }).click();
+  await (await fileChooser).setFiles({ name: "bukti.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
   await expect(assistant.getByRole("alert")).toContainText("JPG, PNG, atau WEBP");
   await page.getByLabel("Pilih foto struk", { exact: true }).setInputFiles({ name: "besar.png", mimeType: "image/png", buffer: Buffer.alloc(2 * 1024 * 1024 + 1) });
   await expect(assistant.getByRole("alert")).toContainText("Foto melebihi 2 MB");

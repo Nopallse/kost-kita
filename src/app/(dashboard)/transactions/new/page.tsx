@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { TransactionForm } from "@/components/transactions/transaction-form";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 import { getHouseholdContext } from "@/lib/active-household";
 
 export default async function NewTransactionPage() {

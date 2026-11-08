@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Calendar,
 } from "lucide-react";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 import { Role } from "@prisma/client";
 import { getHouseholdContext } from "@/lib/active-household";
 

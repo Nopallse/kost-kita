@@ -18,10 +18,11 @@ Buat atau pilih project Supabase. Di **Connect**, salin dua connection string:
 
 | Variabel aplikasi | Koneksi Supabase | Penggunaan |
 | --- | --- | --- |
-| `DATABASE_URL` | Transaction pooler, port `6543` | Prisma Client pada runtime Next.js / Vercel |
+| `DATABASE_URL` pada Vercel/serverless | Transaction pooler, port `6543` | Prisma Client pada fungsi serverless |
+| `DATABASE_URL` pada server lokal persisten | Session pooler, port `5432` | Prisma Client pada `pnpm dev` / `pnpm start` |
 | `DIRECT_URL` | Session pooler, port `5432` | Prisma CLI dan migrasi melalui IPv4 |
 
-Gunakan format di `.env.example`. Untuk Prisma 6, tambahkan `pgbouncer=true&connection_limit=1` hanya pada URL runtime. Kedua URL memakai `sslmode=require&schema=kostkita`. Salin hostname pooler persis dari dashboard; hostname tidak bisa ditentukan hanya dari region. URL-encode karakter khusus pada password database. Direct connection dengan username `postgres` dapat menggantikan Session pooler jika lingkungan mendukung IPv6 atau project memiliki IPv4 add-on.
+Gunakan format di `.env.example`. Untuk Prisma 6 pada Transaction pooler, tambahkan `pgbouncer=true&connection_limit=1` pada URL runtime. Runtime server lokal persisten memakai Session pooler dengan `connection_limit=5` tanpa `pgbouncer=true`, sehingga query independen dapat memakai koneksi berbeda dan prepared statements tetap tersedia. Kedua URL memakai `connect_timeout=30&sslmode=require&schema=kostkita`. Batas waktu koneksi 30 detik memberi ruang untuk koneksi awal yang lambat. Salin hostname pooler persis dari dashboard; hostname tidak bisa ditentukan hanya dari region. URL-encode karakter khusus pada password database. Direct connection dengan username `postgres` dapat menggantikan Session pooler jika lingkungan mendukung IPv6 atau project memiliki IPv4 add-on. Tetapkan konfigurasi Vercel/serverless secara terpisah dari `.env` lokal.
 
 Schema `kostkita` dipertahankan agar data aplikasi terpisah dari schema Supabase seperti `auth`, `storage`, dan `public`. Biarkan `kostkita` di luar daftar **Exposed schemas** pada pengaturan Data API; aplikasi mengaksesnya melalui Prisma dengan otorisasi household di server. Data API dapat dinonaktifkan jika tidak dipakai oleh aplikasi lain.
 

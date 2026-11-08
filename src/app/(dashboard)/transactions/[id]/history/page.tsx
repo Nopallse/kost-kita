@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { getHouseholdContext } from "@/lib/active-household";
 import { formatIDR } from "@/lib/utils";
 import { notFound, redirect } from "next/navigation";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 import { z } from "zod";
 
 const money = z.string().regex(/^\d+$/);

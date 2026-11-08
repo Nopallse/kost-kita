@@ -16,7 +16,7 @@ description: Configure Supabase PostgreSQL connections, Prisma schemas, and data
 ## Workflow
 1. Inspect the current Prisma version.
 2. Inspect existing database configuration.
-3. Review Supabase connection requirements for that Prisma version. The current Prisma 6 runtime uses the Transaction pooler (6543) with `pgbouncer=true`; CLI operations use the Session pooler (5432) on IPv4 or a direct connection on IPv6. Copy the exact pooler hostname from the Connect dialog.
+3. Review Supabase connection requirements for that Prisma version. With Prisma 6, Vercel/serverless uses the Transaction pooler (6543) with `pgbouncer=true`. Persistent local dev / `next start` uses the Session pooler (5432), without `pgbouncer=true`, with `connection_limit=5` for independent reads. CLI operations use the Session pooler on IPv4 or a direct connection on IPv6. Copy the exact pooler hostname from the Connect dialog; do not automatically copy local Session settings to Vercel.
 4. Design normalized relational tables.
 5. Define constraints and indexes.
 6. Generate migration.

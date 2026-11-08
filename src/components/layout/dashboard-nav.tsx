@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { NavigationLink as Link, useNavigationPathname } from "./dashboard-navigation";
 import { signOut } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +26,7 @@ interface DashboardNavProps {
 }
 
 export function DashboardNav({ user, households, activeHouseholdId }: DashboardNavProps) {
-  const pathname = usePathname();
+  const pathname = useNavigationPathname();
 
   const navItems = [
     { href: "/dashboard", label: "Ikhtisar", icon: LayoutDashboard },

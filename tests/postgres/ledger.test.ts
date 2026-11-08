@@ -16,6 +16,7 @@ import { saveAttachment } from "@/lib/attachments";
 import { GET as getAttachment } from "@/app/api/attachments/[id]/route";
 import { seedHouseholds, testDb, transactionInput } from "../helpers/postgres-fixture";
 import { getMonthlyReport } from "@/lib/monthly-report";
+import { getDashboardData } from "@/lib/dashboard-service";
 
 let fixture: Awaited<ReturnType<typeof seedHouseholds>>;
 beforeEach(async () => { fixture = await seedHouseholds(); identity.userId = fixture.alice.id; });
@@ -41,6 +42,47 @@ describe("Real PostgreSQL ledger guarantees", () => {
     expect(report.byMember.find((member) => member.id === fixture.aliceMember.id)).toMatchObject({ paid: 100000n, responsibility: 50000n });
     expect(await testDb.transactionRevision.count({ where: { transactionId: canceled.data!.transactionId } })).toBe(2);
     expect(await testDb.auditLog.count({ where: { entityId: canceled.data!.transactionId, action: "VOID" } })).toBe(1);
+  });
+
+  it("keeps dashboard split totals exact while excluding voided and foreign household expenses", async () => {
+    const input = transactionInput(fixture, 120001);
+    input.items = [
+      { ...input.items[0], name: "Beras", unitPrice: 60001 },
+      { ...input.items[0], name: "Shampoo", unitPrice: 40000, splitType: "PERSONAL", assignedMemberId: fixture.bobMember.id },
+      { ...input.items[0], name: "Snack", unitPrice: 20000, splitType: "CUSTOM", customAllocations: [
+        { memberId: fixture.aliceMember.id, amount: 5000 }, { memberId: fixture.bobMember.id, amount: 15000 },
+      ] },
+    ];
+    const mixed = await createTransactionAction(input);
+    expect(mixed.success).toBe(true);
+    const canceled = await createTransactionAction(transactionInput(fixture, 70000));
+    expect((await voidTransactionAction(fixture.houseA.id, canceled.data!.transactionId)).success).toBe(true);
+    const otherMember = fixture.houseB.members.find((member) => member.userId === fixture.alice.id)!;
+    expect((await createTransactionAction({
+      ...transactionInput(fixture, 90000), householdId: fixture.houseB.id, categoryId: null,
+      items: [{ ...input.items[1], unitPrice: 90000, assignedMemberId: otherMember.id }],
+      payments: [{ memberId: otherMember.id, amount: 90000 }],
+    })).success).toBe(true);
+
+    const dashboard = await getDashboardData(fixture.houseA.id, fixture.alice.id);
+    expect(dashboard.splitTotals).toEqual({ shared: 60001n, personal: 40000n, custom: 20000n });
+    expect(dashboard.balanceData.report).toMatchObject({ totalHouseholdExpense: 120001n, discrepancy: 0n });
+    expect(dashboard.recentTransactions).toHaveLength(2);
+    expect(dashboard.recentTransactions.find((transaction) => transaction.id === mixed.data!.transactionId)?._count.items).toBe(3);
+    expect(dashboard.recentTransactions.find((transaction) => transaction.id === canceled.data!.transactionId)?.status).toBe("VOIDED");
+  });
+
+  it("refreshes dashboard totals and item counts after an edit", async () => {
+    const created = await createTransactionAction(transactionInput(fixture, 100001));
+    expect((await getDashboardData(fixture.houseA.id, fixture.alice.id)).splitTotals.shared).toBe(100001n);
+    const input = transactionInput(fixture, 120001);
+    input.items[0] = { ...input.items[0], splitType: "PERSONAL", assignedMemberId: fixture.bobMember.id };
+    expect((await updateTransactionAction({ transactionId: created.data!.transactionId, expectedVersion: 1, transaction: input })).success).toBe(true);
+
+    const updated = await getDashboardData(fixture.houseA.id, fixture.alice.id);
+    expect(updated.splitTotals).toEqual({ shared: 0n, personal: 120001n, custom: 0n });
+    expect(updated.recentTransactions[0]).toMatchObject({ totalAmount: 120001n, _count: { items: 1 } });
+    expect(updated.balanceData.report).toMatchObject({ totalHouseholdExpense: 120001n, discrepancy: 0n });
   });
 
   it("rejects an ordinary member recording another person's payment", async () => {
@@ -140,6 +182,57 @@ describe("Real PostgreSQL ledger guarantees", () => {
       expect((await getHouseholdBalanceSummaryInTransaction(tx, fixture.houseA.id)).report.totalHouseholdExpense).toBe(0n);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 15000 });
     expect((await getHouseholdBalanceSummary(fixture.houseA.id)).report.totalHouseholdExpense).toBe(100000n);
+  });
+
+  it("preserves exact BigInt balances and settlement statuses in a joined snapshot", async () => {
+    const amount = 9007199254740993n;
+    await testDb.transaction.create({ data: {
+      householdId: fixture.houseA.id, creatorMemberId: fixture.aliceMember.id,
+      title: "Exact integer ledger", totalAmount: amount,
+      items: { create: {
+        name: "Personal expense", quantity: 1, unitPrice: amount, subtotal: amount, splitType: "PERSONAL",
+        allocations: { create: { memberId: fixture.bobMember.id, amount } },
+      } },
+      payments: { create: { memberId: fixture.aliceMember.id, amount } },
+    } });
+    await testDb.settlement.createMany({ data: [
+      { householdId: fixture.houseA.id, payerMemberId: fixture.bobMember.id, payeeMemberId: fixture.aliceMember.id, amount: 1n, status: "CONFIRMED", confirmedAt: new Date() },
+      { householdId: fixture.houseA.id, payerMemberId: fixture.bobMember.id, payeeMemberId: fixture.aliceMember.id, amount: 2n, status: "PENDING" },
+      { householdId: fixture.houseA.id, payerMemberId: fixture.bobMember.id, payeeMemberId: fixture.aliceMember.id, amount: 3n, status: "REJECTED" },
+    ] });
+
+    const balance = await getHouseholdBalanceSummary(fixture.houseA.id, fixture.alice.id);
+    expect(balance.report).toMatchObject({ totalHouseholdExpense: amount, totalPaid: amount, totalResponsibility: amount, discrepancy: 0n });
+    expect(balance.report.positions.get(fixture.aliceMember.id)).toMatchObject({ totalPaid: amount, totalResponsibility: 0n, settlementsReceived: 1n, netBalance: amount - 1n });
+    expect(balance.report.positions.get(fixture.bobMember.id)).toMatchObject({ totalPaid: 0n, totalResponsibility: amount, settlementsSent: 1n, netBalance: 1n - amount });
+    expect(balance.enrichedPositions.find((member) => member.memberId === fixture.formerMember.id)).toMatchObject({ name: "Citra", isActive: false, netBalance: 0n });
+    expect(balance.enrichedPositions[0].isCurrentUser).toBe(true);
+    expect(balance.pendingSettlementsCount).toBe(1);
+    expect(balance.simplifiedDebts).toMatchObject([{ fromMemberId: fixture.bobMember.id, toMemberId: fixture.aliceMember.id, amount: amount - 1n }]);
+    expect((await getHouseholdBalanceSummary(fixture.houseB.id)).report.totalHouseholdExpense).toBe(0n);
+  });
+
+  it("reads its caller's uncommitted ledger and keeps empty households reconciled", async () => {
+    const empty = await getHouseholdBalanceSummary(fixture.houseA.id);
+    expect(empty.report).toMatchObject({ totalHouseholdExpense: 0n, discrepancy: 0n, isReconciled: true });
+    expect(empty.enrichedPositions).toHaveLength(3);
+    expect(empty.simplifiedDebts).toEqual([]);
+    expect(empty.pendingSettlementsCount).toBe(0);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.transaction.create({ data: {
+        householdId: fixture.houseA.id, creatorMemberId: fixture.aliceMember.id,
+        title: "Uncommitted expense", totalAmount: 101n,
+        items: { create: {
+          name: "Personal expense", quantity: 1, unitPrice: 101n, subtotal: 101n, splitType: "PERSONAL",
+          allocations: { create: { memberId: fixture.bobMember.id, amount: 101n } },
+        } },
+        payments: { create: { memberId: fixture.aliceMember.id, amount: 101n } },
+      } });
+      expect((await getHouseholdBalanceSummaryInTransaction(tx, fixture.houseA.id)).report.positions.get(fixture.bobMember.id)?.netBalance).toBe(-101n);
+      expect((await getHouseholdBalanceSummary(fixture.houseA.id)).report.totalHouseholdExpense).toBe(0n);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 15000 });
+    expect((await getHouseholdBalanceSummary(fixture.houseA.id)).report.totalHouseholdExpense).toBe(101n);
   });
 
   it("rolls back the request reservation and audit on mutation failure", async () => {

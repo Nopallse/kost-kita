@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { notFound, redirect } from "next/navigation";
 import { getHouseholdContext } from "@/lib/active-household";
 import { TransactionForm } from "@/components/transactions/transaction-form";
-import Link from "next/link";
+import { NavigationLink as Link } from "@/components/layout/dashboard-navigation";
 
 export default async function EditTransactionPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
