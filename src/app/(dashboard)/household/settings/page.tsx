@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Building2, KeyRound, RefreshCw, Save } from "lucide-react";
 import Link from "next/link";
 import { SettingsForm } from "@/components/household/settings-form";
+import { getHouseholdContext } from "@/lib/active-household";
 
 export default async function HouseholdSettingsPage() {
   const session = await auth();
@@ -18,16 +19,7 @@ export default async function HouseholdSettingsPage() {
     redirect("/login");
   }
 
-  // Get active household
-  const membership = await prisma.householdMember.findFirst({
-    where: {
-      userId: session.user.id,
-      isActive: true,
-    },
-    include: {
-      household: true,
-    },
-  });
+  const { activeMembership: membership } = await getHouseholdContext(session.user.id);
 
   if (!membership) {
     redirect("/dashboard");

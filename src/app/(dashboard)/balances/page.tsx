@@ -20,6 +20,7 @@ import {
   User,
 } from "lucide-react";
 import Link from "next/link";
+import { getHouseholdContext } from "@/lib/active-household";
 
 export default async function BalancesPage() {
   const session = await auth();
@@ -28,31 +29,20 @@ export default async function BalancesPage() {
     redirect("/login");
   }
 
-  // Get active membership
-  const membership = await prisma.householdMember.findFirst({
-    where: {
-      userId: session.user.id,
-      isActive: true,
-    },
-    include: {
-      household: {
-        include: {
-          members: {
-            where: { isActive: true },
-            include: {
-              user: { select: { name: true, email: true } },
-            },
-          },
-        },
-      },
-    },
-  });
+  const { activeMembership: membership } = await getHouseholdContext(session.user.id);
 
   if (!membership) {
     redirect("/dashboard");
   }
 
-  const { household } = membership;
+  const household = await prisma.household.findUniqueOrThrow({
+    where: { id: membership.householdId },
+    include: {
+      members: {
+        include: { user: { select: { name: true, email: true } } },
+      },
+    },
+  });
 
   // Calculate canonical balance summary & simplified debts
   const balanceData = await getHouseholdBalanceSummary(
@@ -67,6 +57,7 @@ export default async function BalancesPage() {
   const currentMemberOptions = household.members.map((m) => ({
     id: m.id,
     name: m.nickname || m.user.name || m.user.email?.split("@")[0] || "Anggota",
+    isActive: m.isActive,
   }));
 
   const userNetInfo = currentUserPosition
@@ -119,6 +110,7 @@ export default async function BalancesPage() {
             householdId={household.id}
             currentMemberId={membership.id}
             members={currentMemberOptions}
+                        canRecordForOthers={membership.role === "ADMIN"}
             triggerButtonText="Catat Pelunasan"
           />
         </div>
@@ -235,7 +227,7 @@ export default async function BalancesPage() {
                       <div className="flex items-center space-x-2 text-xs">
                         <span className="font-semibold text-stone-900">
                           {debt.fromMemberName}
-                          {debt.isCurrentUserDebtor && (
+                          {(debt.isCurrentUserDebtor || membership.role === "ADMIN") && (
                             <span className="ml-1 text-[10px] text-rose-700 font-normal">
                               (Anda)
                             </span>
@@ -266,7 +258,9 @@ export default async function BalancesPage() {
                           householdId={household.id}
                           currentMemberId={membership.id}
                           members={currentMemberOptions}
+                        canRecordForOthers={membership.role === "ADMIN"}
                           prefilledPayeeId={debt.toMemberId}
+                          prefilledPayerId={debt.fromMemberId}
                           prefilledAmount={Number(debt.amount)}
                           triggerButtonText="Bayar Sekarang"
                         />
@@ -307,7 +301,7 @@ export default async function BalancesPage() {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <span className="font-semibold text-stone-900 text-sm">
-                        {pos.name}
+                        {pos.name}{!pos.isActive && <span className="ml-2 text-xs text-stone-500">Anggota keluar</span>}
                       </span>
                       {pos.isCurrentUser && (
                         <Badge variant="outline" className="text-[10px] text-stone-600 bg-white">

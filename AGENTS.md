@@ -16,7 +16,7 @@ Settlement represents reimbursement between household members.
 - **IDE**: Google Antigravity
 - **Framework**: Next.js App Router
 - **Language**: TypeScript (strict)
-- **Database**: Neon PostgreSQL
+- **Database**: Supabase PostgreSQL
 - **ORM**: Prisma
 - **Package Manager**: pnpm
 - **Styling**: Tailwind CSS

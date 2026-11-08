@@ -1,12 +1,15 @@
 "use server";
 
 import { prisma } from "@/lib/db";
-import { requireAuth, requireHouseholdAdmin, requireHouseholdMember, AuthorizationError } from "@/lib/auth-guard";
+import { requireAuth, requireHouseholdAdmin, AuthorizationError } from "@/lib/auth-guard";
+import { runSerializableTransaction } from "@/lib/db-transaction";
+import { setActiveHouseholdCookie } from "@/lib/active-household";
 import {
   createHouseholdSchema,
   joinHouseholdSchema,
   updateHouseholdSchema,
   updateMemberRoleSchema,
+  toggleMemberActiveSchema,
 } from "@/schemas/household";
 import { nanoid } from "nanoid";
 import { Role } from "@prisma/client";
@@ -85,6 +88,8 @@ export async function createHouseholdAction(
       return household;
     });
 
+    await setActiveHouseholdCookie(result.id);
+    revalidatePath("/", "layout");
     revalidatePath("/dashboard");
     revalidatePath("/household");
 
@@ -147,23 +152,16 @@ export async function joinHouseholdAction(
 
     if (existingMember) {
       if (existingMember.isActive) {
+        await setActiveHouseholdCookie(household.id);
+        revalidatePath("/", "layout");
         return {
           success: true,
           data: { householdId: household.id },
         };
       } else {
-        // Reactivate membership
-        await prisma.householdMember.update({
-          where: { id: existingMember.id },
-          data: { isActive: true },
-        });
-
-        revalidatePath("/dashboard");
-        revalidatePath("/household");
-
         return {
-          success: true,
-          data: { householdId: household.id },
+          success: false,
+          error: "Keanggotaan Anda dinonaktifkan. Hubungi Admin untuk mengaktifkannya kembali.",
         };
       }
     }
@@ -194,6 +192,8 @@ export async function joinHouseholdAction(
       });
     });
 
+    await setActiveHouseholdCookie(household.id);
+    revalidatePath("/", "layout");
     revalidatePath("/dashboard");
     revalidatePath("/household");
 
@@ -306,29 +306,27 @@ export async function updateMemberRoleAction(
   newRole: Role
 ): Promise<ActionState> {
   try {
-    const { user, membership: actorMembership } = await requireHouseholdAdmin(householdId);
-
-    // If demoting self from ADMIN to MEMBER, check that another ADMIN exists
-    if (actorMembership.id === targetMemberId && newRole === Role.MEMBER) {
-      const otherAdmins = await prisma.householdMember.count({
-        where: {
-          householdId,
-          role: Role.ADMIN,
-          isActive: true,
-          id: { not: targetMemberId },
-        },
-      });
-
-      if (otherAdmins === 0) {
-        throw new AuthorizationError(
-          "Tidak dapat mengubah peran: Harus ada setidaknya satu Admin aktif dalam rumah tangga."
-        );
-      }
+    const parsed = updateMemberRoleSchema.safeParse({ householdId, memberId: targetMemberId, role: newRole });
+    if (!parsed.success) {
+      return { success: false, error: "Data perubahan peran tidak valid" };
     }
 
-    await prisma.$transaction(async (tx) => {
+    await runSerializableTransaction(async (tx) => {
+      const { user } = await requireHouseholdAdmin(householdId, tx);
+      const target = await tx.householdMember.findFirst({ where: { id: targetMemberId, householdId } });
+      if (!target) {
+        throw new AuthorizationError("Anggota tidak ditemukan dalam rumah tangga ini");
+      }
+      if (target.isActive && target.role === Role.ADMIN && newRole === Role.MEMBER) {
+        const otherAdmins = await tx.householdMember.count({
+          where: { householdId, role: Role.ADMIN, isActive: true, id: { not: targetMemberId } },
+        });
+        if (otherAdmins === 0) {
+          throw new AuthorizationError("Tidak dapat mengubah peran: Harus ada setidaknya satu Admin aktif dalam rumah tangga.");
+        }
+      }
       await tx.householdMember.update({
-        where: { id: targetMemberId },
+        where: { id: targetMemberId, householdId },
         data: { role: newRole },
       });
 
@@ -361,35 +359,27 @@ export async function toggleMemberActiveAction(
   setActive: boolean
 ): Promise<ActionState> {
   try {
-    const { user } = await requireHouseholdAdmin(householdId);
-
-    // If deactivating, ensure target is not the sole active admin
-    if (!setActive) {
-      const target = await prisma.householdMember.findUnique({
-        where: { id: targetMemberId },
-      });
-
-      if (target?.role === Role.ADMIN) {
-        const remainingAdmins = await prisma.householdMember.count({
-          where: {
-            householdId,
-            role: Role.ADMIN,
-            isActive: true,
-            id: { not: targetMemberId },
-          },
-        });
-
-        if (remainingAdmins === 0) {
-          throw new AuthorizationError(
-            "Tidak dapat menonaktifkan Admin satu-satunya di rumah tangga ini."
-          );
-        }
-      }
+    const parsed = toggleMemberActiveSchema.safeParse({ householdId, memberId: targetMemberId, isActive: setActive });
+    if (!parsed.success) {
+      return { success: false, error: "Data status anggota tidak valid" };
     }
 
-    await prisma.$transaction(async (tx) => {
+    await runSerializableTransaction(async (tx) => {
+      const { user } = await requireHouseholdAdmin(householdId, tx);
+      const target = await tx.householdMember.findFirst({ where: { id: targetMemberId, householdId } });
+      if (!target) {
+        throw new AuthorizationError("Anggota tidak ditemukan dalam rumah tangga ini");
+      }
+      if (!setActive && target.isActive && target.role === Role.ADMIN) {
+        const remainingAdmins = await tx.householdMember.count({
+          where: { householdId, role: Role.ADMIN, isActive: true, id: { not: targetMemberId } },
+        });
+        if (remainingAdmins === 0) {
+          throw new AuthorizationError("Tidak dapat menonaktifkan Admin satu-satunya di rumah tangga ini.");
+        }
+      }
       await tx.householdMember.update({
-        where: { id: targetMemberId },
+        where: { id: targetMemberId, householdId },
         data: { isActive: setActive },
       });
 

@@ -15,15 +15,18 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { HouseholdSwitcher, type HouseholdOption } from "./household-switcher";
 
 interface DashboardNavProps {
+  households: HouseholdOption[];
+  activeHouseholdId?: string;
   user: {
     name?: string | null;
     email?: string | null;
   };
 }
 
-export function DashboardNav({ user }: DashboardNavProps) {
+export function DashboardNav({ user, households, activeHouseholdId }: DashboardNavProps) {
   const pathname = usePathname();
 
   const navItems = [
@@ -34,6 +37,25 @@ export function DashboardNav({ user }: DashboardNavProps) {
     { href: "/reports", label: "Laporan", icon: BarChart3 },
     { href: "/household", label: "Rumah Tangga", icon: Home },
   ];
+
+  const links = navItems.map((item) => {
+    const Icon = item.icon;
+    const isActive = item.href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        aria-current={isActive ? "page" : undefined}
+        className={cn(
+          "flex shrink-0 items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700",
+          isActive ? "bg-stone-100 text-stone-900 font-semibold" : "text-stone-600 hover:text-stone-900 hover:bg-stone-50"
+        )}
+      >
+        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>{item.label}</span>
+      </Link>
+    );
+  });
 
   return (
     <header className="border-b border-stone-200 bg-white sticky top-0 z-20">
@@ -48,37 +70,13 @@ export function DashboardNav({ user }: DashboardNavProps) {
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center space-x-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive =
-                item.href === "/dashboard"
-                  ? pathname === "/dashboard"
-                  : pathname.startsWith(item.href);
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors",
-                    isActive
-                      ? "bg-stone-100 text-stone-900 font-semibold"
-                      : "text-stone-600 hover:text-stone-900 hover:bg-stone-50"
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
+          <nav aria-label="Navigasi utama" className="hidden lg:flex items-center space-x-1">{links}</nav>
         </div>
 
         <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-2 text-xs text-stone-600">
+          <div className="hidden sm:flex items-center space-x-2 text-xs text-stone-600">
             <UserIcon className="h-3.5 w-3.5 text-stone-400" />
-            <span className="font-medium text-stone-800">
+            <span className="max-w-28 truncate font-medium text-stone-800">
               {user.name || user.email?.split("@")[0]}
             </span>
           </div>
@@ -89,11 +87,14 @@ export function DashboardNav({ user }: DashboardNavProps) {
             onClick={() => signOut({ callbackUrl: "/login" })}
             className="text-stone-500 hover:text-stone-900 hover:bg-stone-100 h-8 px-2"
             title="Keluar"
+            aria-label="Keluar"
           >
             <LogOut className="h-4 w-4" />
           </Button>
         </div>
       </div>
+      <nav aria-label="Navigasi utama" className="flex lg:hidden gap-1 overflow-x-auto px-4 pb-3">{links}</nav>
+      <HouseholdSwitcher households={households} activeHouseholdId={activeHouseholdId} />
     </header>
   );
 }

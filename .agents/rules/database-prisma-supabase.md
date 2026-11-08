@@ -1,0 +1,21 @@
+# Prisma + Supabase Rules
+
+- Supabase PostgreSQL is the approved database.
+- Prisma is the approved ORM.
+- Inspect installed Prisma version before configuring Supabase integration.
+- For the current Prisma 6 / Vercel runtime, use the Transaction pooler (6543) with pgbouncer=true and a bounded connection_limit.
+- Use the Session pooler (5432) for Prisma CLI and migrations on IPv4, or a direct connection on IPv6.
+- Copy the exact pooler hostname and username from the project's Connect dialog.
+- Keep schema=kostkita on both URLs; keep the schema outside Supabase Data API exposed schemas.
+- Auth.js remains the authentication provider; household authorization runs on the server through Prisma.
+- Keep credentials in environment variables.
+- Never commit .env.
+- Define explicit relations and constraints.
+- Add indexes for household, transaction, member, and settlement queries.
+- Scope household data in every server-side query.
+- Use database transactions for financial mutations.
+- Preserve financial audit history.
+- Review migration SQL before applying.
+- Never run destructive migrations without approval.
+- Test migrations against a development database first.
+- Follow docs/DATABASE-MIGRATION.md when moving an existing database, including data verification before switching runtime credentials.

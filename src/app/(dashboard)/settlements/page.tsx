@@ -1,3 +1,4 @@
+import { attachmentLink } from "@/lib/attachment-links";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { SettlementStatus } from "@prisma/client";
+import { getHouseholdContext } from "@/lib/active-household";
 
 export default async function SettlementsPage() {
   const session = await auth();
@@ -27,31 +29,20 @@ export default async function SettlementsPage() {
     redirect("/login");
   }
 
-  // Get active membership
-  const membership = await prisma.householdMember.findFirst({
-    where: {
-      userId: session.user.id,
-      isActive: true,
-    },
-    include: {
-      household: {
-        include: {
-          members: {
-            where: { isActive: true },
-            include: {
-              user: { select: { name: true, email: true } },
-            },
-          },
-        },
-      },
-    },
-  });
+  const { activeMembership: membership } = await getHouseholdContext(session.user.id);
 
   if (!membership) {
     redirect("/dashboard");
   }
 
-  const { household } = membership;
+  const household = await prisma.household.findUniqueOrThrow({
+    where: { id: membership.householdId },
+    include: {
+      members: {
+        include: { user: { select: { name: true, email: true } } },
+      },
+    },
+  });
 
   // Query settlements: pending first, then confirmed/rejected
   const [pendingSettlements, historySettlements] = await Promise.all([
@@ -100,6 +91,7 @@ export default async function SettlementsPage() {
   const memberOptions = household.members.map((m) => ({
     id: m.id,
     name: m.nickname || m.user.name || m.user.email?.split("@")[0] || "Anggota",
+    isActive: m.isActive,
   }));
 
   return (
@@ -134,6 +126,7 @@ export default async function SettlementsPage() {
             householdId={household.id}
             currentMemberId={membership.id}
             members={memberOptions}
+                        canRecordForOthers={membership.role === "ADMIN"}
             triggerButtonText="Catat Transfer Pelunasan"
           />
         </div>
@@ -202,6 +195,7 @@ export default async function SettlementsPage() {
                           Catatan: {s.notes}
                         </p>
                       )}
+                      {attachmentLink(s.proofUrl) && <a href={attachmentLink(s.proofUrl)!} target="_blank" rel="noreferrer" className="mt-2 inline-block text-xs text-emerald-800 underline">Lihat bukti transfer</a>}
 
                       <div className="text-[10px] text-stone-400 flex items-center gap-1">
                         <Calendar className="h-3 w-3" />
@@ -308,7 +302,7 @@ export default async function SettlementsPage() {
                         </td>
 
                         <td className="px-5 py-3 text-xs text-stone-500 max-w-[200px] truncate">
-                          {s.notes || "—"}
+                          {s.notes || "—"}{attachmentLink(s.proofUrl) && <a href={attachmentLink(s.proofUrl)!} target="_blank" rel="noreferrer" className="ml-2 text-emerald-800 underline">Bukti transfer</a>}
                         </td>
                       </tr>
                     );

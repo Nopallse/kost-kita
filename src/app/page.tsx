@@ -116,7 +116,7 @@ export default async function HomePage() {
       </main>
 
       <footer className="border-t border-stone-200 py-6 text-center text-xs text-stone-500">
-        KostKita Ledger &copy; 2026. Built with Next.js App Router, Prisma & Neon PostgreSQL.
+        KostKita Ledger &copy; 2026.
       </footer>
     </div>
   );

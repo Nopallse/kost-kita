@@ -1,3 +1,4 @@
+import { attachmentLink } from "@/lib/attachment-links";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { notFound, redirect } from "next/navigation";
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { TransactionStatus } from "@prisma/client";
+import { getHouseholdContext } from "@/lib/active-household";
 
 interface TransactionDetailPageProps {
   params: Promise<{ id: string }>;
@@ -34,13 +36,7 @@ export default async function TransactionDetailPage({
     redirect("/login");
   }
 
-  // Get active membership
-  const membership = await prisma.householdMember.findFirst({
-    where: {
-      userId: session.user.id,
-      isActive: true,
-    },
-  });
+  const { activeMembership: membership } = await getHouseholdContext(session.user.id);
 
   if (!membership) {
     redirect("/dashboard");
@@ -108,6 +104,7 @@ export default async function TransactionDetailPage({
   }).format(new Date(tx.date));
 
   const isVoided = tx.status === TransactionStatus.VOIDED;
+  const canManage = tx.creatorMemberId === membership.id || membership.role === "ADMIN";
 
   // Aggregate total responsibility per member across all items
   const memberResponsibilityMap = new Map<string, { name: string; amount: bigint }>();
@@ -174,7 +171,7 @@ export default async function TransactionDetailPage({
         </div>
 
         {/* Void Button */}
-        {!isVoided && (
+        {!isVoided && canManage && (
           <VoidTransactionButton
             householdId={membership.householdId}
             transactionId={tx.id}
@@ -182,6 +179,8 @@ export default async function TransactionDetailPage({
           />
         )}
       </div>
+
+      <div className="flex flex-wrap gap-4 text-sm"><span className="text-stone-500">Versi {tx.version}</span>{!isVoided && canManage && <Link href={`/transactions/${tx.id}/edit`} className="text-emerald-800 underline">Edit transaksi</Link>}<Link href={`/transactions/${tx.id}/history`} className="text-stone-600 underline">Lihat riwayat versi</Link>{attachmentLink(tx.receiptUrl) && <a href={attachmentLink(tx.receiptUrl)!} target="_blank" rel="noreferrer" className="text-emerald-800 underline">Lihat struk</a>}</div>
 
       {/* Notes if any */}
       {tx.notes && (

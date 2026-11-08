@@ -1,6 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 
 export class AuthorizationError extends Error {
   constructor(message: string = "Tidak memiliki hak akses") {
@@ -37,10 +37,10 @@ export async function requireAuth(): Promise<AuthenticatedUser> {
 /**
  * Ensures user is an active member of the given household
  */
-export async function requireHouseholdMember(householdId: string) {
+export async function requireHouseholdMember(householdId: string, db: Prisma.TransactionClient = prisma) {
   const user = await requireAuth();
 
-  const membership = await prisma.householdMember.findUnique({
+  const membership = await db.householdMember.findUnique({
     where: {
       householdId_userId: {
         householdId,
@@ -72,8 +72,8 @@ export async function requireHouseholdMember(householdId: string) {
 /**
  * Ensures user is an ADMIN of the given household
  */
-export async function requireHouseholdAdmin(householdId: string) {
-  const { user, membership, household } = await requireHouseholdMember(householdId);
+export async function requireHouseholdAdmin(householdId: string, db: Prisma.TransactionClient = prisma) {
+  const { user, membership, household } = await requireHouseholdMember(householdId, db);
 
   if (membership.role !== Role.ADMIN) {
     throw new AuthorizationError(

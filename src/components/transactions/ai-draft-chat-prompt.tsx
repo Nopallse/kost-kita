@@ -1,187 +1,95 @@
 "use client";
 
-import * as React from "react";
-import {
-  adjustTransactionDraftAction,
-  type TransactionDraftState,
-  type DraftItem,
-  type DraftPayment,
-} from "@/actions/draft-adjuster";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { adjustTransactionDraftAction, type TransactionDraftState } from "@/actions/draft-adjuster";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Sparkles,
-  Send,
-  Loader2,
-  AlertCircle,
-  CheckCircle2,
-  CornerDownLeft,
-  X,
-  History,
-} from "lucide-react";
+import { AlertCircle, ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
 
 interface AiDraftChatPromptProps {
   householdId: string;
   currentMemberId: string;
   members: { id: string; name: string }[];
   currentDraft: TransactionDraftState;
+  disabled: boolean;
   onDraftAdjusted: (newDraft: TransactionDraftState) => void;
+  onBusyChange: (busy: boolean) => void;
+  onViewDetails: () => void;
 }
 
-export function AiDraftChatPrompt({
-  householdId,
-  currentMemberId,
-  members,
-  currentDraft,
-  onDraftAdjusted,
+export function AiDraftChatPrompt({ householdId, currentMemberId, members, currentDraft, disabled,
+  onDraftAdjusted, onBusyChange, onViewDetails,
 }: AiDraftChatPromptProps) {
-  const [prompt, setPrompt] = React.useState("");
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const [lastExplanation, setLastExplanation] = React.useState<string | null>(null);
-
-  // Quick prompt suggestions
-  const suggestions = [
-    "Bagi rata semua item ke seluruh anggota",
-    "Jadikan item terakhir pengeluaran personal saya",
-    "Ubah pembayar jadi saya 100%",
+  const id = useId();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const processing = useRef(false);
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [explanation, setExplanation] = useState<string | null>(null);
+  const hasDraft = currentDraft.items.some((item) => item.name.trim());
+  const unavailable = disabled || busy;
+  const suggestions = hasDraft ? [
+    { label: "Bagi rata", text: "Bagi rata semua item ke seluruh anggota aktif." },
+    { label: "Item pribadi", text: "Jadikan item terakhir pengeluaran pribadi saya." },
+    { label: "Saya yang bayar", text: "Saya yang membayar seluruh belanja ini. Pertahankan pembagian tanggung jawabnya." },
+  ] : [
+    { label: "Belanja bersama", text: "Belanja beras 60 ribu dan telur 30 ribu. Saya yang bayar, dibagi rata ke semua anggota." },
+    { label: "Belanja pribadi", text: "Beli sampo 25 ribu untuk saya sendiri. Saya yang bayar." },
+    { label: "Pembagian campuran", text: "Beli beras 60 ribu untuk semua anggota dan kopi 15 ribu untuk saya sendiri. Saya yang bayar semuanya." },
   ];
 
-  const handleSubmit = async (promptText?: string) => {
-    const textToSend = (promptText || prompt).trim();
-    if (!textToSend || isLoading) return;
-
-    setErrorMessage(null);
-    setLastExplanation(null);
-    setIsLoading(true);
-
+  async function submit() {
+    if (!prompt.trim() || unavailable || processing.current) return;
+    processing.current = true;
+    setError(null); setExplanation(null); setBusy(true); onBusyChange(true);
     try {
-      const res = await adjustTransactionDraftAction({
-        householdId,
-        userPrompt: textToSend,
-        currentDraft,
-        members,
-        currentMemberId,
-      });
-
-      if (!res.success || !res.data) {
-        setErrorMessage(res.error || "Gagal menyesuaikan draf transaksi.");
-        return;
-      }
-
-      onDraftAdjusted(res.data.adjustedDraft);
-      setLastExplanation(res.data.explanation);
-      setPrompt("");
-    } catch (err: any) {
-      setErrorMessage(err?.message || "Terjadi kesalahan saat memproses perintah AI.");
+      const response = await adjustTransactionDraftAction({ householdId, currentMemberId, members, currentDraft, userPrompt: prompt.trim() });
+      if (!response.success || !response.data) throw new Error(response.error || "Rincian belum dapat disusun. Coba tulis lebih jelas atau isi manual.");
+      onDraftAdjusted(response.data.adjustedDraft);
+      setExplanation(response.data.explanation);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Rincian belum dapat disusun. Teks kamu tetap ada, silakan coba lagi.");
     } finally {
-      setIsLoading(false);
+      processing.current = false;
+      setBusy(false); onBusyChange(false);
     }
-  };
+  }
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSubmit();
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void submit();
     }
-  };
+  }
 
   return (
-    <div className="bg-stone-50/80 border border-stone-200/90 rounded-xl p-4 shadow-sm space-y-3">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="h-6 w-6 rounded bg-stone-900 text-stone-100 flex items-center justify-center">
-            <Sparkles className="h-3.5 w-3.5" />
-          </div>
-          <span className="text-xs font-semibold text-stone-900 tracking-tight">
-            AI Copilot Modifikasi Draf
-          </span>
-          <Badge
-            variant="outline"
-            className="text-[10px] py-0 px-1.5 text-stone-600 bg-white border-stone-200"
-          >
-            Gemini Flash
-          </Badge>
-        </div>
-        <span className="text-[11px] text-stone-500 hidden sm:inline">
-          Ketik instruksi bahasa Indonesia untuk ubah harga, alokasi split, atau pembayar
-        </span>
+    <div className="space-y-4" aria-busy={busy}>
+      <div className="space-y-2">
+        <label htmlFor={id} className="block text-sm font-medium text-stone-900">{hasDraft ? "Apa yang ingin kamu ubah?" : "Ceritakan belanjamu"}</label>
+        <p id={`${id}-hint`} className="text-sm leading-relaxed text-stone-500">Sebutkan barang, harga, siapa yang membayar, dan untuk siapa belanjanya.</p>
+        <textarea ref={input} id={id} rows={4} value={prompt} maxLength={2000} disabled={unavailable} aria-describedby={`${id}-hint`} onKeyDown={onKeyDown}
+          onChange={(event) => { setPrompt(event.target.value); setError(null); setExplanation(null); }}
+          placeholder={hasDraft ? "Contoh: Beras dibagi rata, kopi untuk saya sendiri. Semua dibayar oleh saya." : "Tadi belanja beras 60 ribu dan telur 30 ribu. Saya yang bayar, dibagi rata ke semua anggota."}
+          className="block min-h-32 w-full resize-y rounded-xl border border-stone-300 bg-stone-50/50 px-4 py-3 text-base leading-relaxed text-stone-900 placeholder:text-stone-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15 disabled:opacity-60 sm:text-sm" />
       </div>
-
-      {/* Input Form Bar */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <input
-            type="text"
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={isLoading}
-            placeholder="Contoh: 'Bagi kopi cuma buat Budi dan Andi', 'Ganti harga telur jadi 30rb'..."
-            className="w-full text-xs bg-white border border-stone-300 rounded-lg px-3 py-2 text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-stone-900 focus:border-stone-900 disabled:opacity-50"
-          />
+      <div className="space-y-2">
+        <p className="text-xs text-stone-500">{hasDraft ? "Butuh ide instruksi?" : "Coba mulai dari contoh:"}</p>
+        <div className="flex flex-wrap gap-2">
+          {suggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={unavailable}
+            onClick={() => { setPrompt(suggestion.text); setError(null); setExplanation(null); input.current?.focus(); }}
+            className="min-h-11 rounded-full border border-stone-200 bg-white px-3 py-2 text-xs text-stone-600 transition-colors hover:border-emerald-700/40 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 disabled:opacity-50">{suggestion.label}</button>)}
         </div>
-        
       </div>
-
-      {/* Quick Suggestion Chips */}
-      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-        <Button
-          type="button"
-          size="sm"
-          disabled={isLoading || !prompt.trim()}
-          onClick={() => handleSubmit()}
-          className="bg-stone-900 text-stone-50 hover:bg-stone-800 text-xs px-3.5 h-8 shrink-0"
-        >
-          {isLoading ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
-          ) : (
-            <Send className="h-3.5 w-3.5 mr-1" />
-          )}
-          Terapkan
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="hidden text-xs text-stone-400 sm:block">Enter untuk baris baru · Ctrl / ⌘ + Enter untuk lanjut</p>
+        <Button type="button" disabled={unavailable || !prompt.trim()} onClick={() => void submit()} className="min-h-11 gap-2 bg-emerald-800 hover:bg-emerald-900 sm:ml-auto">
+          {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <ArrowRight className="h-4 w-4" aria-hidden="true" />}
+          {busy ? "Menyusun rincian…" : hasDraft ? "Perbarui rincian" : "Buat rincian"}
         </Button>
       </div>
-
-      {/* AI Explanation / Result Toast */}
-      {lastExplanation && (
-        <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-2.5 flex items-start justify-between gap-2">
-          <div className="flex items-start gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium text-emerald-900">Perubahan Draf Berhasil Diterapkan:</p>
-              <p className="text-emerald-700 mt-0.5">{lastExplanation}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setLastExplanation(null)}
-            className="text-emerald-500 hover:text-emerald-700"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Error Feedback */}
-      {errorMessage && (
-        <div className="text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-2.5 flex items-start justify-between gap-2">
-          <div className="flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-medium text-rose-900">Gagal Memodifikasi Draf:</p>
-              <p className="text-rose-700 mt-0.5">{errorMessage}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            className="text-rose-500 hover:text-rose-700"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+      {busy && <p role="status" className="text-sm text-stone-600">Sedang menyusun barang, pembagian, dan pembayaran dari ceritamu.</p>}
+      {error && <div role="alert" className="flex gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><p>{error}</p></div>}
+      {explanation && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><div className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><div><p className="font-medium">Rincian siap diperiksa</p><p className="mt-1 leading-relaxed">{explanation}</p></div></div><Button type="button" variant="link" onClick={onViewDetails} className="mt-1 min-h-11 gap-1 px-0 text-emerald-800">Periksa rincian <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Button></div>}
     </div>
   );
 }
-

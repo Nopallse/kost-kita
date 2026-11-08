@@ -1,36 +1,36 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { getHouseholdContext } from "@/lib/active-household";
+import { transactionFiltersSchema, transactionWhere } from "@/schemas/transaction-filters";
+import { monthBounds } from "@/lib/reporting-period";
 
-export async function GET() {
+export async function GET(request: Request) {
   const session = await auth();
 
   if (!session?.user?.id) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 
-  // Get active membership
-  const membership = await prisma.householdMember.findFirst({
-    where: {
-      userId: session.user.id,
-      isActive: true,
-    },
-    include: {
-      household: true,
-    },
-  });
+  const { activeMembership: membership } = await getHouseholdContext(session.user.id);
 
   if (!membership) {
     return new NextResponse("No active household found", { status: 404 });
   }
 
   const { household } = membership;
+  const params = new URL(request.url).searchParams;
+  const filters = transactionFiltersSchema.safeParse(Object.fromEntries(params));
+  if (!filters.success) return new NextResponse("Invalid filters", { status: 400 });
+  const where = transactionWhere(household.id, filters.data);
+  if (params.get("month")) {
+    try { where.date = monthBounds(params.get("month")!); }
+    catch { return new NextResponse("Invalid month", { status: 400 }); }
+  }
 
   // Query transactions with items and payments
   const transactions = await prisma.transaction.findMany({
-    where: {
-      householdId: household.id,
-    },
+    where,
     include: {
       category: true,
       items: true,

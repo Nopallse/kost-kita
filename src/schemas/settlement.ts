@@ -1,11 +1,16 @@
 import { z } from "zod";
+import { idrAmountSchema } from "./money";
+import { attachmentLink } from "@/lib/attachment-links";
 
 export const createSettlementSchema = z.object({
   householdId: z.string().min(1),
   payeeMemberId: z.string().min(1, "Anggota penerima dana wajib dipilih"),
-  amount: z.coerce.number().min(1, "Nominal transfer pelunasan minimal Rp1"),
+  payerMemberId: z.string().min(1).optional(),
+  idempotencyKey: z.string().uuid().optional(),
+  proofAttachmentId: z.string().min(1).optional().nullable(),
+  amount: idrAmountSchema.refine((amount) => amount >= 1, "Nominal transfer pelunasan minimal Rp1"),
   notes: z.string().max(255).optional().nullable(),
-  proofUrl: z.string().url("URL bukti transfer tidak valid").optional().nullable().or(z.literal("")),
+  proofUrl: z.string().url("URL bukti transfer tidak valid").refine((url) => attachmentLink(url) !== null, "Bukti transfer harus menggunakan URL HTTP atau HTTPS").optional().nullable().or(z.literal("")),
 });
 
 export type CreateSettlementInput = z.infer<typeof createSettlementSchema>;

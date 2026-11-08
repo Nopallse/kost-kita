@@ -8,13 +8,14 @@ import {
   SimplifiedDebt,
   MemberBalancePosition,
 } from "@/lib/financial-engine";
-import { TransactionStatus, SettlementStatus, SplitType } from "@prisma/client";
+import { Prisma, TransactionStatus, SettlementStatus } from "@prisma/client";
 
 export interface EnrichedMemberPosition extends MemberBalancePosition {
   name: string;
   email?: string | null;
   role: string;
   isCurrentUser: boolean;
+  isActive: boolean;
 }
 
 export interface EnrichedSimplifiedDebt extends SimplifiedDebt {
@@ -38,9 +39,20 @@ export async function getHouseholdBalanceSummary(
   householdId: string,
   currentUserId?: string
 ): Promise<HouseholdBalanceData> {
-  // 1. Fetch active household members
-  const members = await prisma.householdMember.findMany({
-    where: { householdId, isActive: true },
+  return prisma.$transaction(
+    (tx) => getHouseholdBalanceSummaryInTransaction(tx, householdId, currentUserId),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+  );
+}
+
+export async function getHouseholdBalanceSummaryInTransaction(
+  tx: Prisma.TransactionClient,
+  householdId: string,
+  currentUserId?: string
+): Promise<HouseholdBalanceData> {
+  // Departed members retain their identity and all historical obligations.
+  const members = await tx.householdMember.findMany({
+    where: { householdId },
     include: {
       user: {
         select: { id: true, name: true, email: true },
@@ -58,12 +70,13 @@ export async function getHouseholdBalanceSummary(
         email: m.user.email,
         role: m.role,
         isCurrentUser: m.userId === currentUserId,
+        isActive: m.isActive,
       },
     ])
   );
 
   // 2. Fetch confirmed transactions with items, allocations, payments
-  const dbTransactions = await prisma.transaction.findMany({
+  const dbTransactions = await tx.transaction.findMany({
     where: {
       householdId,
       status: TransactionStatus.CONFIRMED,
@@ -106,13 +119,13 @@ export async function getHouseholdBalanceSummary(
 
   // 3. Fetch settlements
   const [dbConfirmedSettlements, pendingCount] = await Promise.all([
-    prisma.settlement.findMany({
+    tx.settlement.findMany({
       where: {
         householdId,
         status: SettlementStatus.CONFIRMED,
       },
     }),
-    prisma.settlement.count({
+    tx.settlement.count({
       where: {
         householdId,
         status: SettlementStatus.PENDING,
@@ -147,6 +160,7 @@ export async function getHouseholdBalanceSummary(
       email: null,
       role: "MEMBER",
       isCurrentUser: false,
+      isActive: false,
     };
 
     return {
@@ -155,6 +169,7 @@ export async function getHouseholdBalanceSummary(
       email: meta.email,
       role: meta.role,
       isCurrentUser: meta.isCurrentUser,
+      isActive: meta.isActive,
     };
   });
 

@@ -17,6 +17,16 @@ export class FinancialValidationError extends Error {
  * Validates integrity of an item and its allocations.
  */
 export function validateItem(item: DomainItem): void {
+  if (item.allocations.length === 0 || (item.splitType === "PERSONAL" && item.allocations.length !== 1)) {
+    throw new FinancialValidationError("Alokasi barang harus sesuai dengan tipe pembagian");
+  }
+  const memberIds = new Set<string>();
+  for (const allocation of item.allocations) {
+    if (!allocation.memberId.trim() || memberIds.has(allocation.memberId) || allocation.amount < 0n) {
+      throw new FinancialValidationError("Alokasi harus memiliki anggota unik dan nominal nonnegatif");
+    }
+    memberIds.add(allocation.memberId);
+  }
   const calculatedSubtotal = calculateItemSubtotal(item.quantity, item.unitPrice);
   if (item.subtotal !== calculatedSubtotal) {
     throw new FinancialValidationError(
@@ -53,6 +63,14 @@ export function validateTransaction(tx: DomainTransaction): void {
     throw new FinancialValidationError(
       "Transaksi harus memiliki setidaknya satu pencatat pembayaran"
     );
+  }
+
+  const payerIds = new Set<string>();
+  for (const payment of tx.payments) {
+    if (!payment.memberId.trim() || payerIds.has(payment.memberId) || payment.amount < 0n) {
+      throw new FinancialValidationError("Pembayaran harus memiliki anggota unik dan nominal nonnegatif");
+    }
+    payerIds.add(payment.memberId);
   }
 
   // 1. Verify item subtotals sum to transaction totalAmount

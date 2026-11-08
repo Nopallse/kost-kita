@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Role } from "@prisma/client";
+import { getHouseholdContext } from "@/lib/active-household";
 
 export default async function HouseholdPage() {
   const session = await auth();
@@ -25,42 +26,21 @@ export default async function HouseholdPage() {
     redirect("/login");
   }
 
-  // Get all active memberships for the user
-  const memberships = await prisma.householdMember.findMany({
-    where: {
-      userId: session.user.id,
-      isActive: true,
-    },
-    include: {
-      household: {
-        include: {
-          members: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  name: true,
-                  email: true,
-                },
-              },
-            },
-            orderBy: [
-              { role: "asc" }, // ADMINs first
-              { joinedAt: "asc" },
-            ],
-          },
-        },
-      },
-    },
-  });
-
-  const currentMembership = memberships[0];
+  const { activeMembership: currentMembership } = await getHouseholdContext(session.user.id);
 
   if (!currentMembership) {
     redirect("/dashboard");
   }
 
-  const household = currentMembership.household;
+  const household = await prisma.household.findUniqueOrThrow({
+    where: { id: currentMembership.householdId },
+    include: {
+      members: {
+        include: { user: { select: { id: true, name: true, email: true } } },
+        orderBy: [{ role: "asc" }, { joinedAt: "asc" }],
+      },
+    },
+  });
   const isCurrentUserAdmin = currentMembership.role === Role.ADMIN;
   const currentUserId = session.user.id;
 
@@ -113,6 +93,7 @@ export default async function HouseholdPage() {
       </div>
 
       {/* Invite Code Box */}
+      <Link href="/household/departures" className="inline-block text-sm text-emerald-800 underline">Lihat penyelesaian saldo anggota keluar</Link>
       <div className="max-w-xl">
         <InviteCodeCard inviteCode={household.inviteCode} />
       </div>

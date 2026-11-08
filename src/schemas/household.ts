@@ -41,3 +41,9 @@ export const updateMemberRoleSchema = z.object({
 
 export type UpdateMemberRoleInput = z.infer<typeof updateMemberRoleSchema>;
 
+export const toggleMemberActiveSchema = z.object({
+  householdId: z.string().trim().min(1),
+  memberId: z.string().trim().min(1),
+  isActive: z.boolean(),
+});
+

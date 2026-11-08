@@ -5,6 +5,7 @@ import { TransactionForm } from "@/components/transactions/transaction-form";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { getHouseholdContext } from "@/lib/active-household";
 
 export default async function NewTransactionPage() {
   const session = await auth();
@@ -13,36 +14,24 @@ export default async function NewTransactionPage() {
     redirect("/login");
   }
 
-  // Get active household membership
-  const membership = await prisma.householdMember.findFirst({
-    where: {
-      userId: session.user.id,
-      isActive: true,
-    },
-    include: {
-      household: {
-        include: {
-          members: {
-            where: { isActive: true },
-            include: {
-              user: {
-                select: {
-                  name: true,
-                  email: true,
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+  const { activeMembership: membership } = await getHouseholdContext(session.user.id);
 
   if (!membership) {
     redirect("/household/new");
   }
 
-  const members = membership.household.members.map((m) => ({
+  const household = await prisma.household.findUniqueOrThrow({
+    where: { id: membership.householdId },
+    include: {
+      categories: { orderBy: { name: "asc" } },
+      members: {
+        where: { isActive: true },
+        include: { user: { select: { name: true, email: true } } },
+      },
+    },
+  });
+
+  const members = household.members.map((m) => ({
     id: m.id,
     name: m.nickname || m.user.name || m.user.email?.split("@")[0] || "Anggota",
   }));
@@ -61,13 +50,13 @@ export default async function NewTransactionPage() {
 
       <div className="space-y-1">
         <Badge variant="shared" className="text-xs mb-2">
-          Pencatatan Struk Belanja
+          Transaksi baru
         </Badge>
         <h1 className="text-2xl font-semibold tracking-tight text-stone-900">
           Catat Pengeluaran Baru
         </h1>
         <p className="text-sm text-stone-600">
-          Rumah Tangga: <span className="font-medium text-stone-900">{membership.household.name}</span>. Masukkan item belanja dan alokasikan secara akurat.
+          Untuk <span className="font-medium text-stone-900">{membership.household.name}</span>. Pilih cara mencatat, lalu periksa pembagiannya.
         </p>
       </div>
 
@@ -75,6 +64,7 @@ export default async function NewTransactionPage() {
         householdId={membership.householdId}
         currentMemberId={membership.id}
         members={members}
+        categories={household.categories}
       />
     </div>
   );

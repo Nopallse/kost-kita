@@ -5,7 +5,7 @@ import { distributeEquallyDeterministic } from "./rounding";
  * Calculates item subtotal: quantity * unitPrice
  */
 export function calculateItemSubtotal(quantity: number, unitPrice: bigint): bigint {
-  if (quantity <= 0 || !Number.isInteger(quantity)) {
+  if (quantity <= 0 || !Number.isSafeInteger(quantity)) {
     throw new Error("Kuantitas barang harus berupa bilangan bulat positif lebih besar dari 0");
   }
   if (unitPrice < 0n) {

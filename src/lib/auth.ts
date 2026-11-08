@@ -52,11 +52,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           return user;
         }
 
-        if (user.password) {
-          const isValid = await bcrypt.compare(password, user.password);
-          if (!isValid) {
-            return null;
-          }
+        if (!user.password) {
+          return null;
+        }
+
+        const isValid = await bcrypt.compare(password, user.password);
+        if (!isValid) {
+          return null;
         }
 
         return user;

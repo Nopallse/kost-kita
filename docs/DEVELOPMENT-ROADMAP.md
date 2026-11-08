@@ -5,7 +5,7 @@
 - Configure TypeScript (strict mode).
 - Configure Tailwind CSS.
 - Install and configure shadcn/ui.
-- Configure Neon PostgreSQL connection.
+- Configure Supabase PostgreSQL connections (Transaction pooler for runtime, Session pooler for migrations).
 - Configure Prisma ORM with connection pooling.
 - Configure authentication with Auth.js.
 - Establish editorial design system foundations.
@@ -52,4 +52,4 @@
 - End-to-end integration tests (Vitest + Playwright).
 - Security and authorization boundary audit.
 - Performance optimization (server-side caching, connection pooling).
-- Production deployment on Vercel + Neon.
+- Production deployment on Vercel + Supabase PostgreSQL.

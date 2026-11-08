@@ -10,13 +10,12 @@ export function cn(...inputs: ClassValue[]) {
  * e.g., 170000n -> "Rp170.000"
  */
 export function formatIDR(amount: bigint | number): string {
-  const value = typeof amount === "bigint" ? Number(amount) : amount;
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
     currency: "IDR",
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(value);
+  }).format(amount);
 }
 
 /**
@@ -31,7 +30,10 @@ export function formatNetBalance(amount: bigint | number): {
   isNegative: boolean;
   isZero: boolean;
 } {
-  const value = typeof amount === "bigint" ? amount : BigInt(Math.round(amount));
+  if (typeof amount === "number" && !Number.isSafeInteger(amount)) {
+    throw new RangeError("Nominal saldo harus berupa integer aman");
+  }
+  const value = typeof amount === "bigint" ? amount : BigInt(amount);
   const isPositive = value > 0n;
   const isNegative = value < 0n;
   const isZero = value === 0n;

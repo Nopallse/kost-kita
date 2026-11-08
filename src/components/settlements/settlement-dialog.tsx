@@ -10,10 +10,12 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { formatIDR } from "@/lib/utils";
 import { HandCoins, Loader2, Send, X, AlertCircle } from "lucide-react";
+import { AttachmentUpload } from "@/components/transactions/attachment-upload";
 
 interface MemberOption {
   id: string;
   name: string;
+  isActive?: boolean;
 }
 
 interface SettlementDialogProps {
@@ -23,6 +25,8 @@ interface SettlementDialogProps {
   prefilledPayeeId?: string;
   prefilledAmount?: number;
   triggerButtonText?: string;
+  canRecordForOthers?: boolean;
+  prefilledPayerId?: string;
 }
 
 export function SettlementDialog({
@@ -32,6 +36,8 @@ export function SettlementDialog({
   prefilledPayeeId,
   prefilledAmount,
   triggerButtonText = "Catat Pelunasan",
+  canRecordForOthers = false,
+  prefilledPayerId,
 }: SettlementDialogProps) {
   const router = useRouter();
   const [isOpen, setIsOpen] = React.useState(false);
@@ -39,22 +45,40 @@ export function SettlementDialog({
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   // Available payees: all members except self
-  const eligiblePayees = members.filter((m) => m.id !== currentMemberId);
+  const [payerId, setPayerId] = React.useState(prefilledPayerId || currentMemberId);
+  const eligiblePayees = members.filter((m) => m.id !== payerId);
 
   const [payeeId, setPayeeId] = React.useState(
     prefilledPayeeId || eligiblePayees[0]?.id || ""
   );
   const [amount, setAmount] = React.useState(prefilledAmount || 0);
   const [notes, setNotes] = React.useState("");
+  const [proofAttachmentId, setProofAttachmentId] = React.useState<string | null>(null);
+  const [uploadingProof, setUploadingProof] = React.useState(false);
+  const request = React.useRef<{ fingerprint: string; key: string } | null>(null);
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const modal = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const first = modal.current?.querySelector<HTMLElement>("button, select, input");
+    first?.focus();
+    const previousOverflow = document.body.style.overflow;
+    const triggerButton = trigger.current;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; triggerButton?.focus(); };
+  }, [isOpen]);
 
   React.useEffect(() => {
     if (prefilledPayeeId) setPayeeId(prefilledPayeeId);
     if (prefilledAmount) setAmount(prefilledAmount);
-  }, [prefilledPayeeId, prefilledAmount]);
+    if (prefilledPayerId) setPayerId(prefilledPayerId);
+  }, [prefilledPayeeId, prefilledAmount, prefilledPayerId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+    if (uploadingProof) { setErrorMessage("Tunggu sampai bukti transfer selesai diunggah."); return; }
 
     if (!payeeId) {
       setErrorMessage("Pilih anggota penerima transfer dana.");
@@ -69,17 +93,24 @@ export function SettlementDialog({
     setIsSubmitting(true);
 
     try {
+      const fingerprint = JSON.stringify({ payerId, payeeId, amount, notes, proofAttachmentId });
+      if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, key: crypto.randomUUID() };
       const res = await createSettlementAction({
         householdId,
+        payerMemberId: payerId,
         payeeMemberId: payeeId,
         amount,
         notes: notes.trim() || undefined,
+        proofAttachmentId,
+        idempotencyKey: request.current.key,
       });
 
       if (!res.success) {
         setErrorMessage(res.error || "Gagal mencatat pelunasan");
       } else {
         setIsOpen(false);
+        request.current = null;
+        setProofAttachmentId(null);
         router.refresh();
       }
     } catch {
@@ -92,6 +123,7 @@ export function SettlementDialog({
   return (
     <>
       <Button
+        ref={trigger}
         size="sm"
         onClick={() => setIsOpen(true)}
         className="text-xs bg-emerald-800 hover:bg-emerald-900 text-white gap-1.5"
@@ -101,8 +133,16 @@ export function SettlementDialog({
       </Button>
 
       {isOpen && (
-        <div className="fixed inset-0 z-50 bg-stone-900/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <Card className="max-w-md w-full bg-white border-stone-200 shadow-xl animate-in fade-in-0 zoom-in-95 duration-150">
+        <div ref={modal} role="dialog" aria-modal="true" aria-label="Catat transfer pelunasan" className="fixed inset-0 z-50 bg-stone-900/40 flex items-center justify-center p-4" onKeyDown={(event) => {
+          if (event.key === "Escape" && !isSubmitting && !uploadingProof) { event.preventDefault(); setIsOpen(false); }
+          if (event.key === "Tab") {
+            const controls = modal.current?.querySelectorAll<HTMLElement>('button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href]');
+            const first = controls?.[0]; const last = controls?.[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+            if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+          }
+        }}>
+          <Card className="max-w-md max-h-[90dvh] overflow-y-auto w-full bg-white border-stone-200 shadow-xl">
             <form onSubmit={handleSubmit}>
               <CardHeader className="flex flex-row items-start justify-between pb-3">
                 <div>
@@ -118,6 +158,8 @@ export function SettlementDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
+                  aria-label="Tutup dialog"
+                  disabled={isSubmitting || uploadingProof}
                   onClick={() => setIsOpen(false)}
                   className="h-8 w-8 p-0 text-stone-400 hover:text-stone-700"
                 >
@@ -126,6 +168,7 @@ export function SettlementDialog({
               </CardHeader>
 
               <CardContent className="space-y-4">
+                {canRecordForOthers && <div className="space-y-1.5"><Label htmlFor="settlement-payer">Pengirim dana</Label><select id="settlement-payer" value={payerId} disabled={isSubmitting} className="w-full rounded border border-stone-300 p-2 text-xs" onChange={(event) => { setPayerId(event.target.value); if (payeeId === event.target.value) setPayeeId(members.find((m) => m.id !== event.target.value)?.id || ""); }}>{members.map((member) => <option key={member.id} value={member.id}>{member.name}{member.isActive === false ? " (anggota keluar)" : ""}</option>)}</select><p className="text-xs text-stone-500">Admin dapat mencatat transfer anggota keluar. Keputusan tetap harus dikonfirmasi.</p></div>}
                 {errorMessage && (
                   <div className="p-3 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-md flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
@@ -134,8 +177,9 @@ export function SettlementDialog({
                 )}
 
                 <div className="space-y-1.5">
-                  <Label>Kirim Dana Kepada</Label>
+                  <Label htmlFor="settlement-payee">Kirim Dana Kepada</Label>
                   <select
+                    id="settlement-payee"
                     value={payeeId}
                     onChange={(e) => setPayeeId(e.target.value)}
                     required
@@ -144,7 +188,7 @@ export function SettlementDialog({
                   >
                     {eligiblePayees.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name}
+                        {m.name}{m.isActive === false ? " (anggota keluar)" : ""}
                       </option>
                     ))}
                   </select>
@@ -152,12 +196,13 @@ export function SettlementDialog({
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <Label>Nominal Transfer (Rp)</Label>
+                    <Label htmlFor="settlement-amount">Nominal Transfer (Rp)</Label>
                     <span className="text-[11px] font-mono text-emerald-800 font-semibold">
                       {formatIDR(amount || 0)}
                     </span>
                   </div>
                   <Input
+                    id="settlement-amount"
                     type="number"
                     min="1"
                     step="1"
@@ -171,6 +216,8 @@ export function SettlementDialog({
                     className="font-mono text-sm tabular-nums"
                   />
                 </div>
+
+                <AttachmentUpload householdId={householdId} label="Bukti transfer" value={proofAttachmentId} onChange={setProofAttachmentId} onBusyChange={setUploadingProof} />
 
                 <div className="space-y-1.5">
                   <Label>Catatan / Metode Transfer</Label>
@@ -199,7 +246,7 @@ export function SettlementDialog({
                   variant="ghost"
                   size="sm"
                   onClick={() => setIsOpen(false)}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || uploadingProof}
                 >
                   Batal
                 </Button>
@@ -207,7 +254,7 @@ export function SettlementDialog({
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={isSubmitting || amount <= 0}
+                  disabled={isSubmitting || uploadingProof || amount <= 0}
                   className="bg-emerald-800 hover:bg-emerald-900 text-white gap-1.5"
                 >
                   {isSubmitting ? (

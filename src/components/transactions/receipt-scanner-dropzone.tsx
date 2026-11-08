@@ -1,333 +1,160 @@
 "use client";
 
-import * as React from "react";
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { scanReceiptAction, type ScannedReceiptData } from "@/actions/receipt-scanner";
+import { uploadAttachmentAction } from "@/actions/attachments";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Sparkles,
-  UploadCloud,
-  Camera,
-  FileImage,
-  X,
-  Loader2,
-  AlertCircle,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-} from "lucide-react";
-import { formatIDR } from "@/lib/utils";
+import { AlertCircle, ArrowRight, Camera, CheckCircle2, ImagePlus, Loader2, RefreshCw, X } from "lucide-react";
+import { cn, formatIDR } from "@/lib/utils";
 
 interface ReceiptScannerDropzoneProps {
   householdId: string;
-  onReceiptScanned: (data: ScannedReceiptData, imagePreviewUrl?: string) => void;
+  disabled: boolean;
+  hasDraft: boolean;
+  onReceiptScanned: (data: ScannedReceiptData) => void;
+  onAttachmentUploaded: (id: string) => void;
+  onAttachmentRemoved: (id: string) => void;
+  onBusyChange: (busy: boolean) => void;
+  onViewDetails: () => void;
 }
 
-export function ReceiptScannerDropzone({
-  householdId,
-  onReceiptScanned,
+export function ReceiptScannerDropzone({ householdId, disabled, hasDraft,
+  onReceiptScanned, onAttachmentUploaded, onAttachmentRemoved, onBusyChange, onViewDetails,
 }: ReceiptScannerDropzoneProps) {
-  const [isScanning, setIsScanning] = React.useState(false);
-  const [isDragging, setIsDragging] = React.useState(false);
-  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const [successInfo, setSuccessInfo] = React.useState<string | null>(null);
-  const [imagePreview, setImagePreview] = React.useState<string | null>(null);
-  const [showPreview, setShowPreview] = React.useState(false);
+  const id = useId();
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const cameraInput = useRef<HTMLInputElement>(null);
+  const uploaded = useRef<{ file: File; id: string } | null>(null);
+  const processing = useRef(false);
+  const unavailable = disabled || busy;
 
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
-  const cameraInputRef = React.useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!file) { setPreview(null); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
-  const handleProcessFile = async (file: File) => {
-    if (!file.type.startsWith("image/")) {
-      setErrorMessage("Format file tidak didukung. Harap unggah gambar struk (JPG, PNG, atau WEBP).");
+  function selectFile(next: File) {
+    if (unavailable || processing.current) return;
+    setError(null);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(next.type)) {
+      setError("Pilih foto berformat JPG, PNG, atau WEBP. PDF dapat dilampirkan lewat bagian bukti transaksi.");
       return;
     }
-
-    if (file.size > 10 * 1024 * 1024) {
-      setErrorMessage("Ukuran gambar terlalu besar (maksimal 10MB).");
+    if (next.size > 2 * 1024 * 1024) {
+      setError("Foto melebihi 2 MB. Coba potong area di luar struk atau pilih gambar yang lebih kecil.");
       return;
     }
+    if (uploaded.current) onAttachmentRemoved(uploaded.current.id);
+    uploaded.current = null;
+    setFile(next); setResult(null);
+  }
 
-    setErrorMessage(null);
-    setSuccessInfo(null);
-    setIsScanning(true);
+  function clearFile() {
+    if (unavailable) return;
+    if (uploaded.current) onAttachmentRemoved(uploaded.current.id);
+    uploaded.current = null;
+    setFile(null); setError(null); setResult(null);
+  }
 
+  async function scan() {
+    if (!file || unavailable || processing.current) return;
+    processing.current = true;
+    setBusy(true); onBusyChange(true); setError(null); setResult(null);
     try {
-      // 1. Convert file to Base64
-      const reader = new FileReader();
-      const base64Promise = new Promise<{ base64: string; preview: string }>((resolve, reject) => {
-        reader.onload = () => {
-          const result = reader.result as string;
-          resolve({ base64: result, preview: result });
-        };
-        reader.onerror = reject;
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Foto belum dapat dibuka. Pilih ulang fotonya."));
+        reader.onerror = () => reject(new Error("Foto belum dapat dibuka. Pilih ulang fotonya."));
         reader.readAsDataURL(file);
       });
-
-      const { base64, preview } = await base64Promise;
-      setImagePreview(preview);
-      setShowPreview(true);
-
-      // 2. Call Server Action
-      const res = await scanReceiptAction({
-        householdId,
-        base64Image: base64,
-        mimeType: file.type,
-      });
-
-      if (!res.success || !res.data) {
-        setErrorMessage(res.error || "Gagal memproses struk belanja.");
-        return;
+      if (uploaded.current?.file !== file) {
+        const data = new FormData();
+        data.set("householdId", householdId); data.set("file", file);
+        const attachment = await uploadAttachmentAction(data);
+        if (!attachment.success || !attachment.data) throw new Error(attachment.error || "Foto belum berhasil diunggah. Coba lagi.");
+        uploaded.current = { file, id: attachment.data.id };
       }
-
-      // 3. Notify parent form
-      setSuccessInfo(
-        `Berhasil mengekstrak ${res.data.items.length} item (${formatIDR(
-          res.data.totalAmount
-        )}). Data telah dimasukkan ke formulir di bawah.`
-      );
-      onReceiptScanned(res.data, preview);
-    } catch (err: any) {
-      setErrorMessage(err?.message || "Terjadi kesalahan saat memproses gambar.");
+      onAttachmentUploaded(uploaded.current.id);
+      const response = await scanReceiptAction({ householdId, base64Image: base64, mimeType: file.type });
+      if (!response.success || !response.data) throw new Error(response.error || "Struk belum terbaca. Coba foto yang lebih jelas atau isi manual.");
+      onReceiptScanned(response.data);
+      setResult(`${response.data.items.length} item dengan total ${formatIDR(response.data.totalAmount)} sudah masuk ke rincian.`);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Struk belum terbaca. Coba lagi atau isi rincian manual.");
     } finally {
-      setIsScanning(false);
+      processing.current = false;
+      setBusy(false); onBusyChange(false);
     }
-  };
+  }
 
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(true);
-  };
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault(); setIsDragging(false);
+    const next = event.dataTransfer.files[0];
+    if (next) selectFile(next);
+  }
 
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    const files = e.dataTransfer.files;
-    if (files && files.length > 0) {
-      handleProcessFile(files[0]);
-    }
-  };
-
-  // Support Ctrl+V paste on the dropzone
-  const handlePaste = (e: React.ClipboardEvent) => {
-    const items = e.clipboardData?.items;
-    if (items) {
-      for (let i = 0; i < items.length; i++) {
-        if (items[i].type.startsWith("image/")) {
-          const file = items[i].getAsFile();
-          if (file) {
-            handleProcessFile(file);
-            break;
-          }
-        }
-      }
-    }
-  };
-
-  const handleClearImage = () => {
-    setImagePreview(null);
-    setShowPreview(false);
-    setSuccessInfo(null);
-    setErrorMessage(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-    if (cameraInputRef.current) cameraInputRef.current.value = "";
-  };
+  function onPaste(event: ClipboardEvent<HTMLDivElement>) {
+    const next = Array.from(event.clipboardData.items).find((item) => item.type.startsWith("image/"))?.getAsFile();
+    if (next) { event.preventDefault(); selectFile(next); }
+  }
 
   return (
-    <div
-      tabIndex={0}
-      onPaste={handlePaste}
-      className="outline-none"
-      aria-label="Zona Scan Struk AI"
-    >
-      <div
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        className={`relative border-2 border-dashed rounded-xl p-6 transition-all duration-200 ${
-          isDragging
-            ? "border-stone-800 bg-stone-100/80 scale-[1.005]"
-            : "border-stone-300/80 bg-[#FAF9F5]/70 hover:bg-[#FAF9F5] hover:border-stone-400"
-        }`}
-      >
-        {/* Hidden File Inputs */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/heic"
-          className="hidden"
-          onChange={(e) => {
-            const files = e.target.files;
-            if (files && files.length > 0) handleProcessFile(files[0]);
-          }}
-        />
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          className="hidden"
-          onChange={(e) => {
-            const files = e.target.files;
-            if (files && files.length > 0) handleProcessFile(files[0]);
-          }}
-        />
-
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="h-10 w-10 rounded-lg bg-amber-100/70 border border-amber-200/80 flex items-center justify-center shrink-0 text-amber-800">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-serif font-medium text-stone-900 tracking-tight text-base">
-                  Scan Struk Otomatis (Gemini Vision)
-                </span>
-                <Badge
-                  variant="outline"
-                  className="bg-stone-100/90 text-stone-700 border-stone-200 text-[11px] font-mono px-2 py-0"
-                >
-                  AI Draft
-                </Badge>
-              </div>
-              <p className="text-xs text-stone-600 mt-1 max-w-xl">
-                Upload foto atau screenshot struk belanja (Indomaret, Alfamart, restoran, nota warung). AI akan otomatis mengekstrak daftar barang, harga, dan nominal ke form draft.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isScanning}
-              onClick={() => cameraInputRef.current?.click()}
-              className="text-xs border-stone-300 text-stone-700 hover:bg-stone-100 flex-1 sm:flex-initial"
-            >
-              <Camera className="h-3.5 w-3.5 mr-1.5" />
-              Foto Kamera
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={isScanning}
-              onClick={() => fileInputRef.current?.click()}
-              className="text-xs bg-stone-900 text-stone-50 hover:bg-stone-800 flex-1 sm:flex-initial"
-            >
-              <UploadCloud className="h-3.5 w-3.5 mr-1.5" />
-              Pilih Gambar
-            </Button>
-          </div>
-        </div>
-
-        {/* Drag & Paste Hint */}
-        <div className="mt-3 text-[11px] text-stone-500 flex items-center justify-between border-t border-stone-200/70 pt-2.5">
-          <span>Tips: Anda juga bisa <strong>drag & drop</strong> gambar ke kotak ini atau tekan <strong>Ctrl + V</strong> untuk paste screenshot.</span>
-          {imagePreview && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowPreview(!showPreview)}
-                className="text-stone-700 hover:text-stone-950 underline flex items-center gap-1 font-medium"
-              >
-                {showPreview ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                {showPreview ? "Sembunyikan Struk" : "Lihat Foto Struk"}
-              </button>
-              <button
-                type="button"
-                onClick={handleClearImage}
-                className="text-stone-500 hover:text-rose-600 flex items-center gap-0.5 ml-2"
-                title="Hapus foto"
-              >
-                <X className="h-3 w-3" />
-                Hapus
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Loading Spinner */}
-        {isScanning && (
-          <div className="mt-4 p-4 rounded-lg bg-stone-100/90 border border-stone-200 flex items-center gap-3 animate-pulse">
-            <Loader2 className="h-5 w-5 text-amber-700 animate-spin shrink-0" />
-            <div className="text-xs text-stone-800">
-              <p className="font-medium">Sedang memproses struk dengan Gemini Vision...</p>
-              <p className="text-stone-500 text-[11px]">Mengekstrak nama toko, tanggal, item barang, kuantitas, dan rincian harga.</p>
-            </div>
-          </div>
-        )}
-
-        {/* Error Feedback */}
-        {errorMessage && (
-          <div className="mt-4 p-3.5 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-2.5">
-            <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="font-medium">Gagal memindai struk</p>
-              <p className="mt-0.5 text-rose-700">{errorMessage}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setErrorMessage(null)}
-              className="text-rose-500 hover:text-rose-700"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Success Feedback */}
-        {successInfo && (
-          <div className="mt-4 p-3.5 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg flex items-start gap-2.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="font-medium">Struk berhasil dipindai!</p>
-              <p className="mt-0.5 text-emerald-700">{successInfo}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSuccessInfo(null)}
-              className="text-emerald-500 hover:text-emerald-700"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
-
-        {/* Image Preview Drawer */}
-        {imagePreview && showPreview && (
-          <div className="mt-4 p-3 bg-white border border-stone-200 rounded-lg">
-            <div className="flex items-center justify-between pb-2 mb-2 border-b border-stone-100 text-xs font-medium text-stone-700">
-              <span className="flex items-center gap-1.5">
-                <FileImage className="h-3.5 w-3.5 text-stone-500" />
-                Pratinjau Foto Struk
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowPreview(false)}
-                className="text-stone-400 hover:text-stone-600"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="max-h-72 overflow-auto rounded bg-stone-50 flex items-center justify-center p-2">
+    <div className="space-y-4" aria-busy={busy}>
+      <input ref={fileInput} type="file" aria-label="Pilih foto struk" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={unavailable}
+        onChange={(event) => { const next = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (next) selectFile(next); }} />
+      <input ref={cameraInput} type="file" aria-label="Ambil foto struk" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" disabled={unavailable}
+        onChange={(event) => { const next = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (next) selectFile(next); }} />
+      <div tabIndex={0} role="group" aria-label="Foto struk belanja" aria-describedby={`${id}-hint`} onPaste={onPaste}
+        onDragOver={(event) => { event.preventDefault(); if (!unavailable) setIsDragging(true); }}
+        onDragLeave={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setIsDragging(false); }} onDrop={onDrop}
+        className={cn("rounded-xl border border-dashed p-4 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-emerald-700 focus-visible:ring-offset-2 sm:p-6", isDragging ? "border-emerald-600 bg-emerald-50" : "border-stone-300 bg-stone-50/60")}>
+        {file && preview ? (
+          <div className="flex gap-4">
+            <a href={preview} target="_blank" rel="noreferrer" className="shrink-0 rounded-lg border border-stone-200 bg-white p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700" aria-label="Lihat foto struk ukuran penuh">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={imagePreview}
-                alt="Foto struk belanja"
-                className="max-h-64 object-contain rounded shadow-sm"
-              />
+              <img src={preview} alt="Pratinjau foto struk" className="h-32 w-24 rounded object-contain sm:h-40 sm:w-28" />
+            </a>
+            <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-2">
+              <p className="max-w-full truncate text-sm font-medium text-stone-900" title={file.name}>{file.name}</p>
+              <p className="text-xs text-stone-500">{Math.ceil(file.size / 1024)} KB · Ketuk foto untuk memperbesar</p>
+              <div className="-ml-2 flex flex-wrap gap-1">
+                <Button type="button" variant="ghost" disabled={unavailable} onClick={() => fileInput.current?.click()} className="min-h-11 gap-1.5 px-2 text-xs text-stone-600"><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Ganti foto</Button>
+                <Button type="button" variant="ghost" disabled={unavailable} onClick={clearFile} className="min-h-11 gap-1.5 px-2 text-xs text-stone-600"><X className="h-3.5 w-3.5" aria-hidden="true" /> Hapus foto</Button>
+              </div>
             </div>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center text-center">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-white text-emerald-800"><ImagePlus className="h-5 w-5" aria-hidden="true" /></div>
+            <p className="text-sm font-medium text-stone-900">Punya struk? Mulai dari fotonya.</p>
+            <p className="mt-1 text-sm leading-relaxed text-stone-500">Pastikan daftar barang dan total terlihat jelas.</p>
+            <div className="mt-4 grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+              <Button type="button" variant="outline" disabled={unavailable} onClick={() => cameraInput.current?.click()} className="min-h-11 gap-2 bg-white px-3 sm:px-4"><Camera className="h-4 w-4" aria-hidden="true" /> Ambil foto</Button>
+              <Button type="button" disabled={unavailable} onClick={() => fileInput.current?.click()} className="min-h-11 gap-2 bg-emerald-800 px-3 hover:bg-emerald-900 sm:px-4"><ImagePlus className="h-4 w-4" aria-hidden="true" /> Pilih foto</Button>
+            </div>
+            <p className="mt-3 hidden text-xs text-stone-400 sm:block">Bisa juga seret gambar atau tempel screenshot di sini.</p>
           </div>
         )}
       </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p id={`${id}-hint`} className="text-xs leading-relaxed text-stone-500">JPG, PNG, atau WEBP · Maks. 2 MB<br />Foto juga disimpan sebagai bukti transaksi.</p>
+        {file && <Button type="button" disabled={unavailable} onClick={() => void scan()} className="min-h-11 gap-2 bg-emerald-800 hover:bg-emerald-900">
+          {busy ? <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" /> : <ArrowRight className="h-4 w-4" aria-hidden="true" />}
+          {busy ? "Membaca struk…" : result ? "Baca ulang struk" : hasDraft ? "Ganti rincian dari struk" : "Baca struk"}
+        </Button>}
+      </div>
+      {file && hasDraft && !result && <p className="text-xs leading-relaxed text-stone-600">Hasil pembacaan akan mengganti rincian yang sudah diisi. Pembagian awal dibuat rata ke anggota aktif.</p>}
+      {busy && <p role="status" className="text-sm text-stone-600">Sedang membaca barang dan harga. Tunggu sebentar, ya.</p>}
+      {error && <div role="alert" className="flex gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><div><p>{error}</p>{uploaded.current && <p className="mt-1 text-xs">Foto sudah terlampir. Kamu bisa melanjutkan dengan isi manual.</p>}</div></div>}
+      {result && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><div className="flex gap-2"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /><p>{result}</p></div><Button type="button" variant="link" onClick={onViewDetails} className="mt-1 min-h-11 gap-1 px-0 text-emerald-800">Periksa rincian <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Button></div>}
     </div>
   );
 }
-

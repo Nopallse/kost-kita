@@ -91,6 +91,9 @@ model Household {
   transactions Transaction[]
   settlements  Settlement[]
   auditLogs    AuditLog[]
+  attachments  Attachment[]
+  revisions    TransactionRevision[]
+  mutationRequests MutationRequest[]
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 }
@@ -111,6 +114,7 @@ model HouseholdMember {
   createdTransactions Transaction[]        @relation("TransactionCreator")
   sentSettlements     Settlement[]         @relation("SettlementPayer")
   receivedSettlements Settlement[]         @relation("SettlementPayee")
+  attachments         Attachment[]
 
   @@unique([householdId, userId])
   @@index([householdId])
@@ -141,6 +145,7 @@ model Transaction {
   categoryId      String?
   notes           String?
   receiptUrl      String?
+  version         Int               @default(1)
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
 
@@ -149,6 +154,7 @@ model Transaction {
   category  Category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   items     TransactionItem[]
   payments  TransactionPayment[]
+  revisions TransactionRevision[]
 
   @@index([householdId, date])
   @@index([householdId, status])
@@ -233,6 +239,51 @@ model AuditLog {
   household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@index([householdId, entityType, entityId])
+  @@index([householdId, createdAt])
+}
+
+model MutationRequest {
+  id             String   @id @default(cuid())
+  householdId    String
+  actorUserId    String
+  operation      String
+  key            String
+  requestHash    String
+  resultEntityId String
+  createdAt      DateTime @default(now())
+  household      Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+
+  @@unique([householdId, actorUserId, operation, key])
+}
+
+model TransactionRevision {
+  id            String   @id @default(cuid())
+  householdId   String
+  transactionId String
+  version       Int
+  snapshot      Json
+  actorUserId   String
+  createdAt     DateTime @default(now())
+  household     Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@unique([transactionId, version])
+  @@index([householdId, transactionId])
+}
+
+model Attachment {
+  id               String   @id @default(cuid())
+  householdId      String
+  uploaderMemberId String
+  fileName         String
+  mimeType         String
+  size             Int
+  sha256           String
+  content          Bytes
+  createdAt        DateTime @default(now())
+  household        Household @relation(fields: [householdId], references: [id], onDelete: Restrict)
+  uploader         HouseholdMember @relation(fields: [uploaderMemberId], references: [id], onDelete: Restrict)
+
   @@index([householdId, createdAt])
 }
 

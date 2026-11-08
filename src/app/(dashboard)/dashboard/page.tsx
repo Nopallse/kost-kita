@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatIDR, formatNetBalance } from "@/lib/utils";
 import { getHouseholdBalanceSummary } from "@/lib/balance-service";
+import { getHouseholdContext } from "@/lib/active-household";
 import { SpendingChart } from "@/components/dashboard/spending-chart";
 import { SharedVsPersonalChart } from "@/components/dashboard/shared-vs-personal-chart";
 import { SettlementDialog } from "@/components/settlements/settlement-dialog";
@@ -30,27 +31,7 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  // Fetch active memberships
-  const memberships = await prisma.householdMember.findMany({
-    where: {
-      userId: session.user.id,
-      isActive: true,
-    },
-    include: {
-      household: {
-        include: {
-          members: {
-            where: { isActive: true },
-            include: {
-              user: { select: { name: true, email: true } },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  const activeMembership = memberships[0];
+  const { activeMembership } = await getHouseholdContext(session.user.id);
 
   if (!activeMembership) {
     return (
@@ -112,7 +93,15 @@ export default async function DashboardPage() {
     );
   }
 
-  const { household } = activeMembership;
+  const household = await prisma.household.findUniqueOrThrow({
+    where: { id: activeMembership.householdId },
+    include: {
+      members: {
+        where: { isActive: true },
+        include: { user: { select: { name: true, email: true } } },
+      },
+    },
+  });
 
   // 1. Fetch balance data
   const balanceData = await getHouseholdBalanceSummary(
@@ -164,12 +153,12 @@ export default async function DashboardPage() {
     },
   });
 
-  let sharedTotal = 0;
-  let personalTotal = 0;
-  let customTotal = 0;
+  let sharedTotal = 0n;
+  let personalTotal = 0n;
+  let customTotal = 0n;
 
   for (const item of allItems) {
-    const amt = Number(item.subtotal);
+    const amt = item.subtotal;
     if (item.splitType === SplitType.SHARED) sharedTotal += amt;
     else if (item.splitType === SplitType.PERSONAL) personalTotal += amt;
     else if (item.splitType === SplitType.CUSTOM) customTotal += amt;
@@ -188,10 +177,7 @@ export default async function DashboardPage() {
       amount: Number(tx.totalAmount),
     }));
 
-  const memberOptions = household.members.map((m) => ({
-    id: m.id,
-    name: m.nickname || m.user.name || m.user.email?.split("@")[0] || "Anggota",
-  }));
+  const memberOptions = balanceData.enrichedPositions.map((member) => ({ id: member.memberId, name: member.name, isActive: member.isActive }));
 
   return (
     <div className="space-y-8">
@@ -344,9 +330,9 @@ export default async function DashboardPage() {
           </CardHeader>
           <CardContent className="pt-4">
             <SharedVsPersonalChart
-              sharedAmount={sharedTotal}
-              personalAmount={personalTotal}
-              customAmount={customTotal}
+              sharedAmount={Number(sharedTotal)}
+              personalAmount={Number(personalTotal)}
+              customAmount={Number(customTotal)}
             />
           </CardContent>
         </Card>
