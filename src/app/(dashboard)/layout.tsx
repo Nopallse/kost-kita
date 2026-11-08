@@ -25,10 +25,10 @@ export default async function DashboardLayout({
         households={memberships.map(({ household }) => ({ id: household.id, name: household.name }))}
         activeHouseholdId={activeMembership?.householdId}
       />
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-8 pb-24 lg:pb-10">
         <DashboardPageContent>{children}</DashboardPageContent>
       </main>
-      <footer className="border-t border-stone-200/80 py-4 text-center text-xs text-stone-500">
+      <footer className="hidden lg:block border-t border-stone-200/80 py-4 text-center text-xs text-stone-500">
         KostKita. Pengeluaran bersama yang jelas.
       </footer>
     </div>

@@ -8,7 +8,7 @@ import { PageSkeleton } from "./page-skeleton";
 type NavigationState = {
   pathname: string;
   pending: boolean;
-  beginNavigation: (href: string) => void;
+  beginNavigation: (href: string, scroll: boolean) => void;
 };
 
 const NavigationContext = createContext<NavigationState | null>(null);
@@ -38,7 +38,11 @@ export function DashboardNavigationProvider({ children }: { children: ReactNode 
   return <NavigationContext.Provider value={{
     pathname: destination.split("?")[0],
     pending: navigating,
-    beginNavigation: (href) => setNavigation({ from: currentRoute, to: routeKey(href) }),
+    beginNavigation: (href, scroll) => {
+      const to = routeKey(href);
+      if (scroll && to !== currentRoute) window.scrollTo(0, 0);
+      setNavigation({ from: currentRoute, to });
+    },
   }}>{children}</NavigationContext.Provider>;
 }
 
@@ -49,8 +53,7 @@ export function NavigationLink({ href, ...props }: NavigationLinkProps) {
   return <Link {...props} href={href} onNavigate={() => {
     if (!navigation || !href.startsWith("/") || href.startsWith("//")) return;
     // Let Next's Link own navigation, prefetching, scroll, and cancellation.
-    // A separate router.push transition can leave mobile pagination pending.
-    navigation.beginNavigation(href);
+    navigation.beginNavigation(href, props.scroll !== false);
   }} />;
 }
 
@@ -62,9 +65,13 @@ export function useNavigationPathname() {
 export function DashboardPageContent({ children }: { children: ReactNode }) {
   const navigation = useContext(NavigationContext);
   const pending = navigation?.pending ?? false;
-  return <>
-    {/* Keep the router and form state mounted while showing immediate feedback. */}
-    <div hidden={pending}>{children}</div>
-    {pending && <PageSkeleton pathname={navigation?.pathname} />}
-  </>;
+  return <div className="relative">
+    {/* Preserve layout: display:none can stall same-route navigation on mobile. */}
+    <div
+      style={pending ? { visibility: "hidden" } : undefined}
+      aria-hidden={pending || undefined}
+      inert={pending || undefined}
+    >{children}</div>
+    {pending && <div className="absolute inset-0"><PageSkeleton pathname={navigation?.pathname} /></div>}
+  </div>;
 }

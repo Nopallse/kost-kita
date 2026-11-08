@@ -133,7 +133,7 @@ export function SettlementDialog({
       </Button>
 
       {isOpen && (
-        <div ref={modal} role="dialog" aria-modal="true" aria-label="Catat transfer pelunasan" className="fixed inset-0 z-50 bg-stone-900/40 flex items-center justify-center p-4" onKeyDown={(event) => {
+        <div ref={modal} role="dialog" aria-modal="true" aria-label="Catat transfer pelunasan" className="fixed inset-0 z-50 bg-stone-900/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onKeyDown={(event) => {
           if (event.key === "Escape" && !isSubmitting && !uploadingProof) { event.preventDefault(); setIsOpen(false); }
           if (event.key === "Tab") {
             const controls = modal.current?.querySelectorAll<HTMLElement>('button:not([disabled]), select:not([disabled]), input:not([disabled]), a[href]');
@@ -142,7 +142,8 @@ export function SettlementDialog({
             if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
           }
         }}>
-          <Card className="max-w-md max-h-[90dvh] overflow-y-auto w-full bg-white border-stone-200 shadow-xl">
+          <Card className="sm:max-w-md max-h-[92dvh] overflow-y-auto w-full rounded-b-none sm:rounded-xl bg-white border-stone-200 shadow-xl">
+            <div aria-hidden="true" className="mx-auto mt-3 h-1 w-10 rounded-full bg-stone-300 sm:hidden" />
             <form onSubmit={handleSubmit}>
               <CardHeader className="flex flex-row items-start justify-between pb-3">
                 <div>

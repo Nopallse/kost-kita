@@ -86,7 +86,9 @@ export function TransactionForm({ householdId, currentMemberId, members, categor
       const payload = { ...data, idempotencyKey: request.current.key };
       const result = edit ? await updateTransactionAction({ ...edit, transaction: payload }) : await createTransactionAction(payload);
       if (!result.success || !result.data) throw new Error(result.error || "Gagal menyimpan transaksi");
-      router.push(`/transactions/${result.data.transactionId}`); router.refresh();
+      // The action already revalidates the ledger and detail. A simultaneous
+      // refresh can cancel the navigation back to detail on mobile.
+      router.push(`/transactions/${result.data.transactionId}`);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Gagal menyimpan transaksi"); }
   });
 

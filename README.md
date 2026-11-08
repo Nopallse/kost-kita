@@ -44,11 +44,11 @@ KostKita menyediakan `/manifest.webmanifest` melalui `src/app/manifest.ts`, deng
 - iOS: buka situs di Safari, pilih **Bagikan → Tambahkan ke Layar Utama**, lalu aktifkan **Buka sebagai App Web** jika tersedia.
 - Pengujian lokal dapat memakai `localhost` atau `127.0.0.1`; alamat HTTP jaringan lokal seperti `http://192.168.x.x` bukan secure context untuk instalasi PWA. Gunakan HTTPS untuk pengujian pada ponsel.
 
-Fitur ini menyediakan instalasi aplikasi; data dan mutasi keuangan tetap membutuhkan internet. Tidak ada service worker atau cache offline untuk halaman, API, sesi, dan lampiran privat. Chrome modern tidak mensyaratkan service worker untuk penawaran instalasi ([kriteria Chrome](https://web.dev/articles/install-criteria)).
+Service worker `/sw.js` aktif pada build produksi dan menyimpan ikon, aset statis Next.js, serta halaman `/offline.html`. Ketika koneksi putus, navigasi menampilkan halaman offline tanpa menampilkan saldo lama. Halaman keuangan, respons RSC, API, sesi, lampiran privat, dan mutasi tetap membutuhkan internet serta tidak disimpan di Cache Storage. Middleware hanya membuka URL aset PWA yang spesifik; halaman dan API keuangan tetap memerlukan autentikasi.
 
-Sumber ikon mengikuti logo huruf K aplikasi di `public/icons/kostkita.svg`. Setelah mengubahnya, jalankan `node scripts/generate-pwa-icons.mjs` untuk membuat ulang PNG memakai pemroses gambar bawaan Next.js. Simbol berada dalam area aman maskable.
+Ikon aplikasi menggunakan logo K di `public/icons/icon.svg`, PNG `icon-192x192.png` dan `icon-512x512.png`, ikon maskable tersendiri, serta Apple touch icon 180 piksel. Manifest juga menyediakan pintasan untuk transaksi baru, saldo, dan daftar transaksi. Metadata viewport tetap mengizinkan zoom.
 
-`tests/e2e/pwa.spec.ts` memeriksa manifest dan dimensi ikon tanpa login, metadata Apple, parsing manifest dan kriteria instalasi Chromium, serta perlindungan rute privat pada desktop dan emulasi Android. Jalankan `pnpm build`, lalu `pnpm test:e2e pwa.spec.ts`. Pengujian ini belum menggantikan verifikasi pemasangan pada perangkat Android/iOS fisik.
+`tests/e2e/pwa.spec.ts` memeriksa manifest dan dimensi ikon tanpa login, metadata Apple, parsing manifest dan kriteria instalasi Chromium, perlindungan rute privat, serta fallback offline dan ketiadaan data keuangan di cache pada desktop/emulasi Android. Service worker diizinkan pada tes PWA; tes lainnya memblokir service worker agar penahanan request navigasi tetap dapat dikontrol, sesuai [panduan Playwright](https://playwright.dev/docs/service-workers#how-to-disable-service-workers). Jalankan `pnpm build`, lalu `pnpm test:e2e pwa.spec.ts`. Pengujian ini belum menggantikan verifikasi pemasangan pada perangkat Android/iOS fisik.
 
 ## Pemeriksaan
 
@@ -119,9 +119,11 @@ Workflow `.github/workflows/tests.yml` menyiapkan PostgreSQL, unit test, penguji
 
 ## Navigasi dan skeleton loading
 
+Desktop menggunakan navigasi di header; mobile menggunakan bilah bawah dengan keenam menu utama dan tombol Catat di header. Pemilih rumah tangga aktif tetap tersedia pada kedua ukuran layar. Area konten menyediakan ruang untuk bilah bawah agar formulir dan tombol terakhir tidak tertutup.
+
 Setiap route utama serta halaman form, detail, edit, dan riwayat memiliki `loading.tsx` dengan skeleton yang mengikuti jenis kontennya. Navigasi internal dashboard memakai `NavigationLink` dan transisi optimistis untuk langsung menampilkan judul halaman tujuan, skeleton, dan menu aktif, termasuk ketika prefetch belum selesai. Header tetap interaktif agar pengguna bisa memilih halaman lain saat request sebelumnya masih berjalan. Setelah route dikomit, loading boundary bawaan Next.js mengambil alih sampai data siap.
 
-State navigasi hanya menyimpan tujuan halaman; data dan saldo tetap dihitung di server. `Link` bawaan Next tetap menangani navigasi, prefetch, scroll, dan pembatalan; provider hanya menampilkan skeleton sampai URL berubah, serta membersihkan indikator ketika browser kembali/maju. Tidak ada penambahan cache data keuangan lintas-request atau paksaan full-page prefetch. Konten sebelumnya tetap terpasang tetapi disembunyikan saat transisi, sehingga state form tidak hilang bila navigasi dibatalkan. Skeleton menyediakan status loading untuk pembaca layar dan animasinya mengikuti preferensi reduced motion.
+State navigasi hanya menyimpan tujuan halaman; data dan saldo tetap dihitung di server. `Link` bawaan Next tetap menangani navigasi, prefetch, scroll, dan pembatalan; provider hanya menampilkan skeleton sampai URL berubah, serta membersihkan indikator ketika browser kembali/maju. Tidak ada penambahan cache data keuangan lintas-request atau paksaan full-page prefetch. Konten sebelumnya tetap terpasang dan mempertahankan ruang layout memakai `visibility: hidden`, `aria-hidden`, dan `inert`; skeleton tampil sebagai lapisan di atasnya. Ini menjaga state form ketika navigasi dibatalkan dan menghindari macetnya paginasi/filter mobile ketika konten memakai `display: none`. Navigasi dengan perilaku scroll default langsung membawa skeleton ke bagian atas halaman. Skeleton menyediakan status loading untuk pembaca layar dan animasinya mengikuti preferensi reduced motion.
 
 `tests/e2e/navigation-loading.spec.ts` menahan respons halaman dan prefetch untuk memeriksa skeleton sebelum respons diterima, enam menu utama, perpindahan ulang saat loading, reset filter, history browser, reduced motion, serta lebar layout desktop/mobile. Jalankan `pnpm build`, lalu `pnpm test:e2e` untuk pengujian browser lengkap.
 

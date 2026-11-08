@@ -50,7 +50,7 @@ test("paginasi dan jumlah transaksi tetap tepat dengan beberapa item dan pembaya
   await expect(page.getByText("22 transaksi · halaman 2 dari 2", { exact: true })).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(2);
   await page.goto("/transactions?status=INVALID");
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
   await expect(page.getByText("0 transaksi · halaman 1 dari 1", { exact: true })).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(0);
 });
@@ -109,8 +109,8 @@ test("Admin menyelesaikan saldo anggota keluar dengan bukti dan konfirmasi", asy
   await page.goto("/settlements");
   await expect(page.getByRole("link", { name: "Lihat bukti transfer", exact: true })).toBeVisible();
   page.once("dialog", (confirmation) => confirmation.accept());
-  await page.getByRole("button", { name: "Konfirmasi", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Konfirmasi", exact: true })).not.toBeVisible();
+  await page.getByRole("button", { name: "Konfirmasi Masuk", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Konfirmasi Masuk", exact: true })).not.toBeVisible();
   await page.goto("/household/departures");
   await expect(page.getByText("Saldo sudah seimbang.", { exact: true })).toBeVisible();
   expect((await testDb.householdMember.findUniqueOrThrow({ where: { id: fixture.formerMember.id } })).isActive).toBe(false);
@@ -165,8 +165,8 @@ test("pengirim mengajukan pelunasan parsial dan penerima mengonfirmasi", async (
   await login(alicePage, fixture.alice.email);
   await alicePage.goto("/settlements");
   alicePage.once("dialog", (confirmation) => confirmation.accept());
-  await alicePage.getByRole("button", { name: "Konfirmasi", exact: true }).click();
-  await expect(alicePage.getByRole("button", { name: "Konfirmasi", exact: true })).not.toBeVisible();
+  await alicePage.getByRole("button", { name: "Konfirmasi Masuk", exact: true }).click();
+  await expect(alicePage.getByRole("button", { name: "Konfirmasi Masuk", exact: true })).not.toBeVisible();
   await page.goto("/balances");
   await expect(page.getByText(/-Rp\s*25\.000/).first()).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("partial-settlement.png"), fullPage: true });

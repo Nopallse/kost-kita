@@ -5,7 +5,7 @@ export default defineConfig({
   outputDir: "test-results/browser",
   expect: { timeout: 20000 }, retries: process.env.CI ? 1 : 0,
   reporter: [["list"], ["html", { open: "never" }]],
-  use: { baseURL: "http://127.0.0.1:3100", trace: "retain-on-failure", screenshot: "only-on-failure", actionTimeout: 20000, navigationTimeout: 30000,
+  use: { baseURL: "http://127.0.0.1:3100", trace: "retain-on-failure", screenshot: "only-on-failure", actionTimeout: 20000, navigationTimeout: 30000, serviceWorkers: "block",
     ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}) },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
