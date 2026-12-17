@@ -2,12 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { invalidateHouseholdCache } from "@/lib/cache";
-import { Role } from "@prisma/client";
-import { prisma } from "@/lib/db";
-import { requireHouseholdMember, AuthorizationError } from "@/lib/auth-guard";
 import { createTransactionSchema, updateTransactionSchema, type CreateTransactionInput, type UpdateTransactionInput } from "@/schemas/transaction";
-import { previewTransaction, saveTransaction, type TransactionPreview } from "@/lib/transaction-service";
-import { toJson } from "@/lib/idempotency";
+import { previewTransaction, saveTransaction, voidTransaction, type TransactionPreview } from "@/lib/transaction-service";
 
 export type TransactionActionResult<T = unknown> = { success: boolean; data?: T; error?: string };
 
@@ -49,21 +45,7 @@ export async function previewTransactionAction(input: CreateTransactionInput, ed
 
 export async function voidTransactionAction(householdId: string, transactionId: string, reason?: string): Promise<TransactionActionResult> {
   try {
-    const { user, membership } = await requireHouseholdMember(householdId);
-    await prisma.$transaction(async (tx) => {
-      const target = await tx.transaction.findFirst({ where: { id: transactionId, householdId }, include: { items: { include: { allocations: true } }, payments: true } });
-      if (!target) throw new Error("Transaksi tidak ditemukan");
-      if (target.creatorMemberId !== membership.id && membership.role !== Role.ADMIN) throw new AuthorizationError();
-      if (target.status === "VOIDED") return;
-      await tx.transactionRevision.upsert({ where: { transactionId_version: { transactionId, version: target.version } },
-        create: { householdId, transactionId, version: target.version, actorUserId: user.id, snapshot: toJson(target) }, update: {} });
-      const changed = await tx.transaction.updateMany({ where: { id: transactionId, householdId, status: "CONFIRMED", version: target.version }, data: { status: "VOIDED", version: { increment: 1 } } });
-      if (changed.count !== 1) throw new Error("Transaksi telah berubah. Muat ulang sebelum membatalkan.");
-      await tx.transactionRevision.create({ data: { householdId, transactionId, version: target.version + 1, actorUserId: user.id,
-        snapshot: toJson({ ...target, status: "VOIDED", version: target.version + 1 }) } });
-      await tx.auditLog.create({ data: { householdId, entityType: "TRANSACTION", entityId: transactionId, action: "VOID", actorUserId: user.id,
-        metadata: { title: target.title, totalAmount: target.totalAmount.toString(), reason: reason?.slice(0, 500) || "Dibatalkan oleh pencatat atau Admin" } } });
-    });
+    await voidTransaction(householdId, transactionId, reason);
     refreshTransactions(householdId, transactionId);
     return { success: true };
   } catch (error) {

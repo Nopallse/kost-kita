@@ -91,12 +91,7 @@ export default async function BalancesPage() {
           <Link href="/settlements" className="w-full sm:w-auto">
             <Button variant="outline" size="sm" className="w-full sm:w-auto text-xs border-stone-300 gap-1.5 bg-white h-9">
               <HandCoins className="h-3.5 w-3.5" />
-              Kelola Pelunasan
-              {balanceData.pendingSettlementsCount > 0 && (
-                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
-                  {balanceData.pendingSettlementsCount}
-                </span>
-              )}
+              Riwayat Pelunasan
             </Button>
           </Link>
 
@@ -111,7 +106,7 @@ export default async function BalancesPage() {
       </div>
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         {/* Your Position */}
         <Card
           className={`border-stone-200/80 bg-white shadow-sm ${
@@ -181,25 +176,6 @@ export default async function BalancesPage() {
           <CardContent>
             <p className="text-xs text-stone-500 leading-relaxed">
               Akumulasi seluruh transaksi belanja terkonfirmasi.
-            </p>
-          </CardContent>
-        </Card>
-
-        {/* Pending settlements never affect the ledger before confirmation. */}
-        <Card className="border-stone-200/80 bg-white shadow-sm">
-          <CardHeader className="pb-2">
-            <CardDescription className="text-xs uppercase tracking-wider font-medium text-stone-500">
-              Pelunasan Menunggu Konfirmasi
-            </CardDescription>
-            <CardTitle className="text-xl sm:text-2xl font-mono tabular-nums font-semibold text-stone-900">
-              {balanceData.pendingSettlementsCount} Klaim
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs text-stone-500 leading-relaxed">
-              {balanceData.pendingSettlementsCount > 0
-                ? "Ada transfer pelunasan yang perlu dikonfirmasi penerima."
-                : "Tidak ada transfer pelunasan yang menunggu konfirmasi."}
             </p>
           </CardContent>
         </Card>

@@ -21,6 +21,6 @@ export default async function DeparturesPage() {
         {debts.map((debt) => <div key={`${debt.fromMemberId}-${debt.toMemberId}`} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-stone-200 bg-stone-50 p-3 text-sm"><span>{debt.fromMemberName} → {debt.toMemberName} · <strong className="font-mono">{formatIDR(debt.amount)}</strong></span>{(membership.role === "ADMIN" || debt.isCurrentUserDebtor) && <SettlementDialog householdId={membership.householdId} currentMemberId={membership.id} members={members} canRecordForOthers={membership.role === "ADMIN"} prefilledPayerId={debt.fromMemberId} prefilledPayeeId={debt.toMemberId} prefilledAmount={Number(debt.amount)} triggerButtonText="Catat pelunasan" />}</div>)}
       </section>;
     })}
-    <p className="text-xs text-stone-500">Transfer yang dicatat tetap berstatus pending sampai dikonfirmasi penerima atau Admin. Riwayat pencatat dan keputusan tersimpan dalam audit.</p>
+    <p className="text-xs text-stone-500">Transfer yang dicatat langsung memperbarui saldo anggota. Riwayat pencatat tersimpan dalam audit.</p>
   </div>;
 }

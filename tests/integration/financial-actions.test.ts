@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Prisma, Role, SettlementStatus } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import type { CreateTransactionInput } from "@/schemas/transaction";
 
 const { db, auth, cookieSet } = vi.hoisted(() => ({
@@ -28,7 +28,7 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ set: cookieSet }) }));
 
 import { toggleMemberActiveAction, updateMemberRoleAction, joinHouseholdAction } from "@/actions/household";
 import { createTransactionAction } from "@/actions/transactions";
-import { confirmSettlementAction, rejectSettlementAction, createSettlementAction } from "@/actions/settlements";
+import { createSettlementAction } from "@/actions/settlements";
 import { switchHouseholdAction } from "@/actions/active-household";
 
 const members = [
@@ -174,63 +174,20 @@ describe("Transaction relationship integrity", () => {
   });
 });
 
-describe("Settlement terminal decisions", () => {
-  let row: { id: string; householdId: string; payerMemberId: string; payeeMemberId: string; amount: bigint; status: SettlementStatus; confirmedAt: Date | null };
-  const input = { householdId: "hA", settlementId: "s1" };
-
-  beforeEach(() => {
-    row = { id: "s1", householdId: "hA", payerMemberId: "member-a", payeeMemberId: "admin-a", amount: 50000n, status: SettlementStatus.PENDING, confirmedAt: null };
-    db.settlement.findFirst.mockImplementation(async ({ where }) => where.householdId === row.householdId && where.id === row.id ? { ...row } : null);
-    db.settlement.updateMany.mockImplementation(async ({ where, data }) => {
-      if (where.householdId !== row.householdId || where.id !== row.id || where.status !== row.status) return { count: 0 };
-      Object.assign(row, data);
-      return { count: 1 };
-    });
-  });
-
-  it("confirms repeated requests once and writes one audit event", async () => {
-    expect((await confirmSettlementAction(input)).success).toBe(true);
-    expect((await confirmSettlementAction(input)).success).toBe(true);
-    expect(row.status).toBe("CONFIRMED");
-    expect(row.confirmedAt).toBeInstanceOf(Date);
+describe("Settlement recording", () => {
+  it("records a settlement immediately as CONFIRMED with audit log", async () => {
+    expect((await createSettlementAction({ householdId: "hA", payeeMemberId: "member-a", amount: 50000 })).success).toBe(true);
+    expect(db.settlement.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        householdId: "hA",
+        payerMemberId: "admin-a",
+        payeeMemberId: "member-a",
+        amount: 50000n,
+        status: "CONFIRMED",
+        confirmedAt: expect.any(Date),
+      }),
+    }));
     expect(db.auditLog.create).toHaveBeenCalledOnce();
-  });
-
-  it("keeps concurrent confirmations idempotent", async () => {
-    const results = await Promise.all([confirmSettlementAction(input), confirmSettlementAction(input)]);
-    expect(results.every((result) => result.success)).toBe(true);
-    expect(db.auditLog.create).toHaveBeenCalledOnce();
-  });
-
-  it.each(["confirm-first", "reject-first"])("allows only one decision in a concurrent %s race", async (order) => {
-    const results = await Promise.all(order === "confirm-first"
-      ? [confirmSettlementAction(input), rejectSettlementAction(input)]
-      : [rejectSettlementAction(input), confirmSettlementAction(input)]);
-    expect(results.filter((result) => result.success)).toHaveLength(1);
-    expect(db.auditLog.create).toHaveBeenCalledOnce();
-    expect(row.status).toBe(order === "confirm-first" ? "CONFIRMED" : "REJECTED");
-    expect(Boolean(row.confirmedAt)).toBe(row.status === "CONFIRMED");
-  });
-
-  it("does not confirm a rejected settlement or duplicate rejection audits", async () => {
-    expect((await rejectSettlementAction(input)).success).toBe(true);
-    expect((await rejectSettlementAction(input)).success).toBe(true);
-    expect((await confirmSettlementAction(input)).success).toBe(false);
-    expect(row.status).toBe("REJECTED");
-    expect(db.auditLog.create).toHaveBeenCalledOnce();
-  });
-
-  it("checks the recipient even when a settlement is already confirmed", async () => {
-    row.status = "CONFIRMED";
-    auth.mockResolvedValue({ user: { id: "user-b" } });
-    expect((await confirmSettlementAction(input)).success).toBe(false);
-    expect(db.settlement.updateMany).not.toHaveBeenCalled();
-  });
-
-  it("rejects a settlement outside the actor's household", async () => {
-    row.householdId = "hB";
-    expect((await confirmSettlementAction(input)).success).toBe(false);
-    expect(db.settlement.updateMany).not.toHaveBeenCalled();
   });
 
   it("rejects fractional amounts and recipients from another household", async () => {

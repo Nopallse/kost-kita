@@ -36,7 +36,6 @@ export interface HouseholdBalanceData {
   report: HouseholdBalanceReport;
   enrichedPositions: EnrichedMemberPosition[];
   simplifiedDebts: EnrichedSimplifiedDebt[];
-  pendingSettlementsCount: number;
   splitTotals: SplitTotals;
 }
 
@@ -112,9 +111,6 @@ const balanceSnapshotSelect = {
       confirmedAt: true,
     },
   },
-  _count: {
-    select: { settlements: { where: { status: SettlementStatus.PENDING } } },
-  },
 } satisfies Prisma.HouseholdSelect;
 
 async function readBalanceSnapshot(
@@ -134,7 +130,6 @@ async function readBalanceSnapshot(
     household?.members ?? [],
     household?.transactions ?? [],
     household?.settlements ?? [],
-    household?._count.settlements ?? 0,
   ];
 }
 
@@ -143,13 +138,12 @@ type BalanceReadRows = [
   members: BalanceSnapshot["members"],
   transactions: BalanceSnapshot["transactions"],
   settlements: BalanceSnapshot["settlements"],
-  pendingCount: number,
 ];
 
 function buildHouseholdBalanceSummary(
   householdId: string,
   currentUserId: string | undefined,
-  [members, dbTransactions, dbConfirmedSettlements, pendingCount]: BalanceReadRows
+  [members, dbTransactions, dbConfirmedSettlements]: BalanceReadRows
 ): HouseholdBalanceData {
 
   const memberIds = members.map((m) => m.id);
@@ -264,7 +258,6 @@ function buildHouseholdBalanceSummary(
     report,
     enrichedPositions,
     simplifiedDebts: enrichedDebts,
-    pendingSettlementsCount: pendingCount,
     splitTotals,
   };
 }

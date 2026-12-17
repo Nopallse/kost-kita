@@ -7,7 +7,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: vi.fn() }) }));
 import { prisma } from "@/lib/db";
 import { createTransactionAction, updateTransactionAction, voidTransactionAction } from "@/actions/transactions";
-import { createSettlementAction, confirmSettlementAction, rejectSettlementAction } from "@/actions/settlements";
+import { createSettlementAction } from "@/actions/settlements";
 import { toggleMemberActiveAction, updateMemberRoleAction } from "@/actions/household";
 import { getHouseholdBalanceSummary, getHouseholdBalanceSummaryInTransaction } from "@/lib/balance-service";
 import { previewTransaction } from "@/lib/transaction-service";
@@ -141,15 +141,13 @@ describe("Real PostgreSQL ledger guarantees", () => {
     expect(await testDb.auditLog.count({ where: { entityId: transactionId, action: "UPDATE" } })).toBe(1);
   });
 
-  it("resolves a real concurrent confirmation/rejection with one terminal audit", async () => {
+  it("records a settlement immediately as confirmed with one audit entry", async () => {
     const request = await createSettlementAction({ householdId: fixture.houseA.id, payerMemberId: fixture.bobMember.id, payeeMemberId: fixture.aliceMember.id, amount: 25000, idempotencyKey: randomUUID() });
-    const input = { householdId: fixture.houseA.id, settlementId: request.data!.settlementId };
-    const results = await Promise.all([confirmSettlementAction(input), rejectSettlementAction(input)]);
-    expect(results.filter((result) => result.success)).toHaveLength(1);
-    const row = await testDb.settlement.findUniqueOrThrow({ where: { id: input.settlementId } });
-    expect(Boolean(row.confirmedAt)).toBe(row.status === "CONFIRMED");
-    expect(await testDb.auditLog.count({ where: { entityId: row.id, action: { in: ["CONFIRM_SETTLEMENT", "REJECT_SETTLEMENT"] } } })).toBe(1);
-    expect((row.status === "CONFIRMED" ? await confirmSettlementAction(input) : await rejectSettlementAction(input)).success).toBe(true);
+    expect(request.success).toBe(true);
+    const row = await testDb.settlement.findUniqueOrThrow({ where: { id: request.data!.settlementId } });
+    expect(row.status).toBe("CONFIRMED");
+    expect(row.confirmedAt).toBeInstanceOf(Date);
+    expect(await testDb.auditLog.count({ where: { entityId: row.id, action: "RECORD_SETTLEMENT" } })).toBe(1);
   });
 
   it("deduplicates settlement requests before they enter the pending queue", async () => {
@@ -169,7 +167,6 @@ describe("Real PostgreSQL ledger guarantees", () => {
     expect(balance.enrichedPositions.find((member) => member.memberId === fixture.formerMember.id)).toMatchObject({ name: "Citra", isActive: false, netBalance: -100000n });
     const request = await createSettlementAction({ householdId: fixture.houseA.id, payerMemberId: fixture.formerMember.id, payeeMemberId: fixture.aliceMember.id, amount: 100000 });
     expect(request.error).toBeUndefined();
-    expect((await confirmSettlementAction({ householdId: fixture.houseA.id, settlementId: request.data!.settlementId })).success).toBe(true);
     balance = await getHouseholdBalanceSummary(fixture.houseA.id);
     expect(balance.report.positions.get(fixture.formerMember.id)?.netBalance).toBe(0n);
     expect((await testDb.householdMember.findUniqueOrThrow({ where: { id: fixture.formerMember.id } })).isActive).toBe(false);
@@ -207,7 +204,6 @@ describe("Real PostgreSQL ledger guarantees", () => {
     expect(balance.report.positions.get(fixture.bobMember.id)).toMatchObject({ totalPaid: 0n, totalResponsibility: amount, settlementsSent: 1n, netBalance: 1n - amount });
     expect(balance.enrichedPositions.find((member) => member.memberId === fixture.formerMember.id)).toMatchObject({ name: "Citra", isActive: false, netBalance: 0n });
     expect(balance.enrichedPositions[0].isCurrentUser).toBe(true);
-    expect(balance.pendingSettlementsCount).toBe(1);
     expect(balance.simplifiedDebts).toMatchObject([{ fromMemberId: fixture.bobMember.id, toMemberId: fixture.aliceMember.id, amount: amount - 1n }]);
     expect((await getHouseholdBalanceSummary(fixture.houseB.id)).report.totalHouseholdExpense).toBe(0n);
   });
@@ -217,7 +213,6 @@ describe("Real PostgreSQL ledger guarantees", () => {
     expect(empty.report).toMatchObject({ totalHouseholdExpense: 0n, discrepancy: 0n, isReconciled: true });
     expect(empty.enrichedPositions).toHaveLength(3);
     expect(empty.simplifiedDebts).toEqual([]);
-    expect(empty.pendingSettlementsCount).toBe(0);
 
     await prisma.$transaction(async (tx) => {
       await tx.transaction.create({ data: {

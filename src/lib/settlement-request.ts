@@ -14,12 +14,13 @@ export async function saveSettlementRequest(input: CreateSettlementInput): Promi
     const participants = await tx.householdMember.findMany({ where: { householdId: input.householdId, id: { in: [payerMemberId, input.payeeMemberId] } }, select: { id: true } });
     if (participants.length !== 2) throw new Error("Pengirim dan penerima harus anggota dari rumah tangga yang sama");
     if (input.proofAttachmentId && !await tx.attachment.findFirst({ where: { id: input.proofAttachmentId, householdId: input.householdId }, select: { id: true } })) throw new Error("Bukti transfer tidak ditemukan dalam rumah tangga ini");
+    const confirmedAt = new Date();
     await tx.settlement.create({ data: {
       id: settlementId, householdId: input.householdId, payerMemberId, payeeMemberId: input.payeeMemberId,
-      amount: BigInt(input.amount), status: "PENDING", notes: input.notes || null,
+      amount: BigInt(input.amount), status: "CONFIRMED", confirmedAt, notes: input.notes || null,
       proofUrl: input.proofAttachmentId ? `/api/attachments/${input.proofAttachmentId}` : input.proofUrl || null,
     } });
-    await tx.auditLog.create({ data: { householdId: input.householdId, entityType: "SETTLEMENT", entityId: settlementId, action: "REQUEST_SETTLEMENT", actorUserId: user.id,
-      metadata: { amount: input.amount.toString(), payerMemberId, payeeMemberId: input.payeeMemberId, recordedOnBehalf: payerMemberId !== membership.id } } });
+    await tx.auditLog.create({ data: { householdId: input.householdId, entityType: "SETTLEMENT", entityId: settlementId, action: "RECORD_SETTLEMENT", actorUserId: user.id,
+      metadata: { amount: input.amount.toString(), payerMemberId, payeeMemberId: input.payeeMemberId, confirmedAt: confirmedAt.toISOString(), recordedOnBehalf: payerMemberId !== membership.id } } });
   });
 }

@@ -1,9 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  createSettlementSchema,
-  confirmSettlementSchema,
-  rejectSettlementSchema,
-} from "@/schemas/settlement";
+import { createSettlementSchema } from "@/schemas/settlement";
 
 describe("Settlement Zod Validation Schemas", () => {
   it("validates a valid settlement request input", () => {
@@ -36,21 +32,6 @@ describe("Settlement Zod Validation Schemas", () => {
       amount: -10000,
     };
     expect(createSettlementSchema.safeParse(negativeAmount).success).toBe(false);
-  });
-
-  it("validates confirm and reject settlement inputs", () => {
-    const confirmInput = {
-      householdId: "h1",
-      settlementId: "s1",
-    };
-    expect(confirmSettlementSchema.safeParse(confirmInput).success).toBe(true);
-
-    const rejectInput = {
-      householdId: "h1",
-      settlementId: "s1",
-      reason: "Dana belum masuk rekening",
-    };
-    expect(rejectSettlementSchema.safeParse(rejectInput).success).toBe(true);
   });
 });
 

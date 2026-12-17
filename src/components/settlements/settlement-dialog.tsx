@@ -169,7 +169,7 @@ export function SettlementDialog({
               </CardHeader>
 
               <CardContent className="space-y-4">
-                {canRecordForOthers && <div className="space-y-1.5"><Label htmlFor="settlement-payer">Pengirim dana</Label><select id="settlement-payer" value={payerId} disabled={isSubmitting} className="w-full rounded border border-stone-300 p-2 text-xs" onChange={(event) => { setPayerId(event.target.value); if (payeeId === event.target.value) setPayeeId(members.find((m) => m.id !== event.target.value)?.id || ""); }}>{members.map((member) => <option key={member.id} value={member.id}>{member.name}{member.isActive === false ? " (anggota keluar)" : ""}</option>)}</select><p className="text-xs text-stone-500">Admin dapat mencatat transfer anggota keluar. Keputusan tetap harus dikonfirmasi.</p></div>}
+                {canRecordForOthers && <div className="space-y-1.5"><Label htmlFor="settlement-payer">Pengirim dana</Label><select id="settlement-payer" value={payerId} disabled={isSubmitting} className="w-full rounded border border-stone-300 p-2 text-xs" onChange={(event) => { setPayerId(event.target.value); if (payeeId === event.target.value) setPayeeId(members.find((m) => m.id !== event.target.value)?.id || ""); }}>{members.map((member) => <option key={member.id} value={member.id}>{member.name}{member.isActive === false ? " (anggota keluar)" : ""}</option>)}</select><p className="text-xs text-stone-500">Admin dapat mencatat transfer pelunasan atas nama anggota lain atau anggota keluar.</p></div>}
                 {errorMessage && (
                   <div className="p-3 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-md flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
@@ -230,13 +230,12 @@ export function SettlementDialog({
                   />
                 </div>
 
-                <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-md text-[11px] text-amber-800 space-y-1">
+                <div className="p-3 bg-emerald-50/60 border border-emerald-200/80 rounded-md text-[11px] text-emerald-900 space-y-1">
                   <div className="font-semibold flex items-center gap-1">
                     Aturan Buku Kas:
                   </div>
                   <p>
-                    Status pelunasan ini akan dimulai sebagai <strong>PENDING</strong>.
-                    Saldo buku kas baru akan berubah setelah penerima dana mengonfirmasi bahwa uang telah masuk ke rekening mereka.
+                    Pelunasan yang disimpan akan langsung memperbarui saldo buku kas dan tercatat dalam riwayat audit.
                   </p>
                 </div>
               </CardContent>
@@ -266,7 +265,7 @@ export function SettlementDialog({
                   ) : (
                     <>
                       <Send className="h-3.5 w-3.5" />
-                      Ajukan Pelunasan
+                      Simpan Pelunasan
                     </>
                   )}
                 </Button>

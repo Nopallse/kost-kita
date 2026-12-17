@@ -11,7 +11,9 @@ export const authConfig = {
         nextUrl.pathname === "/" ||
         nextUrl.pathname.startsWith("/login") ||
         nextUrl.pathname.startsWith("/register") ||
-        nextUrl.pathname.startsWith("/api/auth");
+        nextUrl.pathname.startsWith("/api/auth") ||
+        nextUrl.pathname === "/mcp" ||
+        nextUrl.pathname.startsWith("/mcp/");
 
       if (!isLoggedIn && !isPublic) {
         return false; // Redirect to /login

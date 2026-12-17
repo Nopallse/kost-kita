@@ -50,8 +50,27 @@ async function writeItems(tx: Prisma.TransactionClient, transactionId: string, d
   ]);
 }
 
-export async function saveTransaction(input: CreateTransactionInput, edit?: { transactionId: string; expectedVersion: number }): Promise<string> {
-  const { user, membership } = await requireHouseholdMember(input.householdId);
+export interface TransactionActor {
+  user: { id: string };
+  membership: { id: string; role: Role; householdId: string };
+}
+
+async function resolveTransactionActor(householdId: string, actor?: TransactionActor): Promise<TransactionActor> {
+  if (!actor) {
+    return requireHouseholdMember(householdId);
+  }
+  if (actor.membership.householdId !== householdId) {
+    throw new AuthorizationError("Anda bukan anggota aktif dari rumah tangga/kost ini.");
+  }
+  return actor;
+}
+
+export async function saveTransaction(
+  input: CreateTransactionInput,
+  edit?: { transactionId: string; expectedVersion: number },
+  actor?: TransactionActor
+): Promise<string> {
+  const { user, membership } = await resolveTransactionActor(input.householdId, actor);
   const draft = buildTransactionDraft(input);
   const { idempotencyKey, ...payload } = input;
   return runIdempotentMutation({ householdId: input.householdId, actorUserId: user.id,
@@ -111,4 +130,67 @@ export async function previewTransaction(input: CreateTransactionInput, edit?: P
         return { memberId: member.memberId, name: member.name, paid: next.totalPaid.toString(), responsibility: next.totalResponsibility.toString(), before: member.netBalance.toString(), after: (member.netBalance + change).toString(), change: change.toString() };
       }) };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+}
+
+export interface VoidTransactionResult {
+  id: string;
+  title: string;
+  totalAmount: bigint;
+  alreadyVoided: boolean;
+}
+
+export async function voidTransaction(
+  householdId: string,
+  transactionId: string,
+  reason?: string,
+  actor?: TransactionActor
+): Promise<VoidTransactionResult> {
+  const { user, membership } = await resolveTransactionActor(householdId, actor);
+  return prisma.$transaction(async (tx) => {
+    const target = await tx.transaction.findFirst({
+      where: { id: transactionId, householdId },
+      include: transactionRelations,
+    });
+    if (!target) throw new Error("Transaksi tidak ditemukan");
+    if (target.creatorMemberId !== membership.id && membership.role !== Role.ADMIN) {
+      throw new AuthorizationError("Hanya pencatat transaksi atau Admin yang dapat membatalkan transaksi");
+    }
+    if (target.status === "VOIDED") {
+      return { id: target.id, title: target.title, totalAmount: target.totalAmount, alreadyVoided: true };
+    }
+    await tx.transactionRevision.upsert({
+      where: { transactionId_version: { transactionId, version: target.version } },
+      create: { householdId, transactionId, version: target.version, actorUserId: user.id, snapshot: toJson(target) },
+      update: {},
+    });
+    const changed = await tx.transaction.updateMany({
+      where: { id: transactionId, householdId, status: "CONFIRMED", version: target.version },
+      data: { status: "VOIDED", version: { increment: 1 } },
+    });
+    if (changed.count !== 1) throw new Error("Transaksi telah berubah. Muat ulang sebelum membatalkan.");
+    await tx.transactionRevision.create({
+      data: {
+        householdId,
+        transactionId,
+        version: target.version + 1,
+        actorUserId: user.id,
+        snapshot: toJson({ ...target, status: "VOIDED", version: target.version + 1 }),
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        householdId,
+        entityType: "TRANSACTION",
+        entityId: transactionId,
+        action: "VOID",
+        actorUserId: user.id,
+        metadata: {
+          title: target.title,
+          totalAmount: target.totalAmount.toString(),
+          reason: reason?.slice(0, 500) || "Dibatalkan oleh pencatat atau Admin",
+        },
+      },
+    });
+    return { id: target.id, title: target.title, totalAmount: target.totalAmount, alreadyVoided: false };
+  });
 }

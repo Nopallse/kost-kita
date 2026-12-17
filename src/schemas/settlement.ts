@@ -15,18 +15,3 @@ export const createSettlementSchema = z.object({
 
 export type CreateSettlementInput = z.infer<typeof createSettlementSchema>;
 
-export const confirmSettlementSchema = z.object({
-  householdId: z.string().min(1),
-  settlementId: z.string().min(1),
-});
-
-export type ConfirmSettlementInput = z.infer<typeof confirmSettlementSchema>;
-
-export const rejectSettlementSchema = z.object({
-  householdId: z.string().min(1),
-  settlementId: z.string().min(1),
-  reason: z.string().max(255).optional().nullable(),
-});
-
-export type RejectSettlementInput = z.infer<typeof rejectSettlementSchema>;
-
