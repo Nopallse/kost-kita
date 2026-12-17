@@ -43,62 +43,63 @@ export default async function TransactionDetailPage({
     redirect("/dashboard");
   }
 
-  // Fetch transaction with full relations
-  const tx = await prisma.transaction.findFirst({
-    where: {
-      id,
-      householdId: membership.householdId,
-    },
-    include: {
-      creator: {
-        include: {
-          user: {
-            select: { name: true, email: true },
+  // Fetch transaction (single joined query) and audit logs in parallel
+  const [tx, auditLogs] = await Promise.all([
+    prisma.transaction.findFirst({
+      relationLoadStrategy: "join",
+      where: {
+        id,
+        householdId: membership.householdId,
+      },
+      include: {
+        creator: {
+          include: {
+            user: {
+              select: { name: true, email: true },
+            },
           },
         },
-      },
-      items: {
-        include: {
-          allocations: {
-            include: {
-              member: {
-                include: {
-                  user: {
-                    select: { name: true, email: true },
+        items: {
+          include: {
+            allocations: {
+              include: {
+                member: {
+                  include: {
+                    user: {
+                      select: { name: true, email: true },
+                    },
                   },
                 },
               },
             },
           },
         },
-      },
-      payments: {
-        include: {
-          member: {
-            include: {
-              user: {
-                select: { name: true, email: true },
+        payments: {
+          include: {
+            member: {
+              include: {
+                user: {
+                  select: { name: true, email: true },
+                },
               },
             },
           },
         },
       },
-    },
-  });
+    }),
+    prisma.auditLog.findMany({
+      where: {
+        householdId: membership.householdId,
+        entityType: "TRANSACTION",
+        entityId: id,
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
 
   if (!tx) {
     notFound();
   }
-
-  // Fetch audit logs for this transaction
-  const auditLogs = await prisma.auditLog.findMany({
-    where: {
-      householdId: membership.householdId,
-      entityType: "TRANSACTION",
-      entityId: tx.id,
-    },
-    orderBy: { createdAt: "desc" },
-  });
 
   const dateFormatted = new Intl.DateTimeFormat("id-ID", {
     dateStyle: "full",

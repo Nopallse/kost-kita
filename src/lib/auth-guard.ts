@@ -41,6 +41,7 @@ export async function requireHouseholdMember(householdId: string, db: Prisma.Tra
   const user = await requireAuth();
 
   const membership = await db.householdMember.findUnique({
+    relationLoadStrategy: "join",
     where: {
       householdId_userId: {
         householdId,

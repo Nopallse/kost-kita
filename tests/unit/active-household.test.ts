@@ -21,6 +21,7 @@ describe("Authorized household context", () => {
     getCookie.mockReturnValue({ value: "hB" });
     expect((await getHouseholdContext("u1")).activeMembership?.householdId).toBe("hB");
     expect(findMany).toHaveBeenCalledWith({
+      relationLoadStrategy: "join",
       where: { userId: "u1", isActive: true },
       include: { household: true },
       orderBy: [{ joinedAt: "asc" }, { id: "asc" }],

@@ -35,40 +35,44 @@ export default async function SettlementsPage() {
     redirect("/dashboard");
   }
 
-  const household = await prisma.household.findUniqueOrThrow({
-    where: { id: membership.householdId },
-    include: {
-      members: {
-        include: { user: { select: { name: true, email: true } } },
-      },
-    },
-  });
-
-  // Query settlements: pending first, then confirmed/rejected
-  const [pendingSettlements, historySettlements] = await Promise.all([
-    prisma.settlement.findMany({
-      where: {
-        householdId: household.id,
-        status: SettlementStatus.PENDING,
-      },
-      include: {
-        payerMember: {
-          include: {
+  // Fetch members + pending settlements in one joined query, in parallel with history.
+  const [household, historySettlements] = await Promise.all([
+    prisma.household.findUniqueOrThrow({
+      relationLoadStrategy: "join",
+      where: { id: membership.householdId },
+      select: {
+        id: true,
+        members: {
+          select: {
+            id: true,
+            nickname: true,
+            isActive: true,
             user: { select: { name: true, email: true } },
           },
         },
-        payeeMember: {
+        settlements: {
+          where: { status: SettlementStatus.PENDING },
           include: {
-            user: { select: { name: true, email: true } },
+            payerMember: {
+              include: {
+                user: { select: { name: true, email: true } },
+              },
+            },
+            payeeMember: {
+              include: {
+                user: { select: { name: true, email: true } },
+              },
+            },
           },
+          orderBy: { createdAt: "desc" },
         },
       },
-      orderBy: { createdAt: "desc" },
     }),
 
     prisma.settlement.findMany({
+      relationLoadStrategy: "join",
       where: {
-        householdId: household.id,
+        householdId: membership.householdId,
         status: { in: [SettlementStatus.CONFIRMED, SettlementStatus.REJECTED] },
       },
       include: {
@@ -87,6 +91,8 @@ export default async function SettlementsPage() {
       take: 50,
     }),
   ]);
+
+  const pendingSettlements = household.settlements;
 
   const memberOptions = household.members.map((m) => ({
     id: m.id,

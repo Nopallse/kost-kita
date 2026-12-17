@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidateHouseholdCache } from "@/lib/cache";
 import { Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireHouseholdMember, AuthorizationError } from "@/lib/auth-guard";
@@ -10,7 +11,8 @@ import { toJson } from "@/lib/idempotency";
 
 export type TransactionActionResult<T = unknown> = { success: boolean; data?: T; error?: string };
 
-function refreshTransactions(transactionId?: string) {
+function refreshTransactions(householdId: string, transactionId?: string) {
+  invalidateHouseholdCache(householdId);
   for (const path of ["/transactions", "/dashboard", "/balances", "/reports"]) revalidatePath(path);
   if (transactionId) revalidatePath(`/transactions/${transactionId}`);
 }
@@ -18,7 +20,7 @@ function refreshTransactions(transactionId?: string) {
 export async function createTransactionAction(input: CreateTransactionInput): Promise<TransactionActionResult<{ transactionId: string }>> {
   try {
     const transactionId = await saveTransaction(createTransactionSchema.parse(input));
-    refreshTransactions(transactionId);
+    refreshTransactions(input.householdId, transactionId);
     return { success: true, data: { transactionId } };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Gagal mencatat transaksi" };
@@ -29,7 +31,7 @@ export async function updateTransactionAction(input: UpdateTransactionInput): Pr
   try {
     const parsed = updateTransactionSchema.parse(input);
     const transactionId = await saveTransaction(parsed.transaction, parsed);
-    refreshTransactions(transactionId);
+    refreshTransactions(parsed.transaction.householdId, transactionId);
     return { success: true, data: { transactionId } };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Gagal mengubah transaksi" };
@@ -62,7 +64,7 @@ export async function voidTransactionAction(householdId: string, transactionId: 
       await tx.auditLog.create({ data: { householdId, entityType: "TRANSACTION", entityId: transactionId, action: "VOID", actorUserId: user.id,
         metadata: { title: target.title, totalAmount: target.totalAmount.toString(), reason: reason?.slice(0, 500) || "Dibatalkan oleh pencatat atau Admin" } } });
     });
-    refreshTransactions(transactionId);
+    refreshTransactions(householdId, transactionId);
     return { success: true };
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : "Gagal membatalkan transaksi" };

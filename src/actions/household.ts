@@ -14,6 +14,7 @@ import {
 import { nanoid } from "nanoid";
 import { Role } from "@prisma/client";
 import { revalidatePath } from "next/cache";
+import { invalidateHouseholdCache } from "@/lib/cache";
 
 export type ActionState<T = unknown> = {
   success: boolean;
@@ -89,6 +90,7 @@ export async function createHouseholdAction(
     });
 
     await setActiveHouseholdCookie(result.id);
+    invalidateHouseholdCache(result.id);
     revalidatePath("/", "layout");
     revalidatePath("/dashboard");
     revalidatePath("/household");
@@ -193,6 +195,7 @@ export async function joinHouseholdAction(
     });
 
     await setActiveHouseholdCookie(household.id);
+    invalidateHouseholdCache(household.id);
     revalidatePath("/", "layout");
     revalidatePath("/dashboard");
     revalidatePath("/household");
@@ -250,6 +253,7 @@ export async function updateHouseholdAction(
       });
     });
 
+    invalidateHouseholdCache(householdId);
     revalidatePath(`/household`);
     revalidatePath(`/dashboard`);
 
@@ -288,6 +292,7 @@ export async function regenerateInviteCodeAction(
       });
     });
 
+    invalidateHouseholdCache(householdId);
     revalidatePath("/household");
 
     return { success: true, data: { newInviteCode: newCode } };
@@ -342,6 +347,7 @@ export async function updateMemberRoleAction(
       });
     });
 
+    invalidateHouseholdCache(householdId);
     revalidatePath("/household");
     return { success: true };
   } catch (err: unknown) {
@@ -394,6 +400,7 @@ export async function toggleMemberActiveAction(
       });
     });
 
+    invalidateHouseholdCache(householdId);
     revalidatePath("/household");
     return { success: true };
   } catch (err: unknown) {

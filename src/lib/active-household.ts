@@ -7,6 +7,7 @@ export const ACTIVE_HOUSEHOLD_COOKIE = "kostkita-household";
 /** A cookie selects context; the user's active memberships always authorize it. */
 export const getHouseholdContext = cache(async (userId: string) => {
   const memberships = await prisma.householdMember.findMany({
+    relationLoadStrategy: "join",
     where: { userId, isActive: true },
     include: { household: true },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],

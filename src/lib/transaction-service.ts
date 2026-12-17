@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Prisma, Role } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { requireHouseholdMember, AuthorizationError } from "@/lib/auth-guard";
@@ -13,12 +14,16 @@ type StoredTransaction = Prisma.TransactionGetPayload<{ include: typeof transact
 async function validateReferences(tx: Prisma.TransactionClient, input: CreateTransactionInput, draft: DomainTransaction, creatorId: string, previous?: StoredTransaction) {
   const memberIds = [...new Set([creatorId, ...draft.payments.map((p) => p.memberId), ...draft.items.flatMap((item) => item.allocations.map((a) => a.memberId))])];
   const historicalIds = previous ? [...previous.payments.map((p) => p.memberId), ...previous.items.flatMap((item) => item.allocations.map((a) => a.memberId))] : [];
-  const members = await tx.householdMember.findMany({
-    where: { householdId: input.householdId, id: { in: memberIds }, ...(previous ? { OR: [{ isActive: true }, { id: { in: historicalIds } }] } : { isActive: true }) }, select: { id: true },
-  });
+  const [members, category, attachment] = await Promise.all([
+    tx.householdMember.findMany({
+      where: { householdId: input.householdId, id: { in: memberIds }, ...(previous ? { OR: [{ isActive: true }, { id: { in: historicalIds } }] } : { isActive: true }) }, select: { id: true },
+    }),
+    input.categoryId ? tx.category.findFirst({ where: { id: input.categoryId, householdId: input.householdId }, select: { id: true } }) : Promise.resolve({ id: "" }),
+    input.receiptAttachmentId ? tx.attachment.findFirst({ where: { id: input.receiptAttachmentId, householdId: input.householdId }, select: { id: true } }) : Promise.resolve({ id: "" }),
+  ]);
   if (members.length !== memberIds.length) throw new Error("Pembayar dan penanggung jawab harus anggota dari rumah tangga yang sama; anggota keluar hanya boleh dipertahankan pada transaksi historisnya.");
-  if (input.categoryId && !await tx.category.findFirst({ where: { id: input.categoryId, householdId: input.householdId }, select: { id: true } })) throw new Error("Kategori tidak ditemukan dalam rumah tangga ini");
-  if (input.receiptAttachmentId && !await tx.attachment.findFirst({ where: { id: input.receiptAttachmentId, householdId: input.householdId }, select: { id: true } })) throw new Error("Lampiran struk tidak ditemukan dalam rumah tangga ini");
+  if (input.categoryId && !category) throw new Error("Kategori tidak ditemukan dalam rumah tangga ini");
+  if (input.receiptAttachmentId && !attachment) throw new Error("Lampiran struk tidak ditemukan dalam rumah tangga ini");
 }
 
 function headerData(input: CreateTransactionInput, draft: DomainTransaction, previous?: StoredTransaction) {
@@ -27,11 +32,22 @@ function headerData(input: CreateTransactionInput, draft: DomainTransaction, pre
 }
 
 async function writeItems(tx: Prisma.TransactionClient, transactionId: string, draft: DomainTransaction) {
+  const itemsData: Prisma.TransactionItemCreateManyInput[] = [];
+  const allocationsData: Prisma.ItemAllocationCreateManyInput[] = [];
+
   for (const item of draft.items) {
-    const created = await tx.transactionItem.create({ data: { transactionId, name: item.name, quantity: item.quantity, unitPrice: item.unitPrice, subtotal: item.subtotal, splitType: item.splitType } });
-    await tx.itemAllocation.createMany({ data: item.allocations.map((allocation) => ({ transactionItemId: created.id, memberId: allocation.memberId, amount: allocation.amount })) });
+    const itemId = randomUUID();
+    itemsData.push({ id: itemId, transactionId, name: item.name, quantity: item.quantity, unitPrice: item.unitPrice, subtotal: item.subtotal, splitType: item.splitType });
+    for (const allocation of item.allocations) {
+      allocationsData.push({ transactionItemId: itemId, memberId: allocation.memberId, amount: allocation.amount });
+    }
   }
-  await tx.transactionPayment.createMany({ data: draft.payments.map((payment) => ({ transactionId, memberId: payment.memberId, amount: payment.amount })) });
+
+  await tx.transactionItem.createMany({ data: itemsData });
+  await Promise.all([
+    tx.itemAllocation.createMany({ data: allocationsData }),
+    tx.transactionPayment.createMany({ data: draft.payments.map((payment) => ({ transactionId, memberId: payment.memberId, amount: payment.amount })) }),
+  ]);
 }
 
 export async function saveTransaction(input: CreateTransactionInput, edit?: { transactionId: string; expectedVersion: number }): Promise<string> {

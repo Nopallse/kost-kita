@@ -9,7 +9,7 @@ const { db, auth, cookieSet } = vi.hoisted(() => ({
     household: { findUnique: vi.fn() },
     category: { findFirst: vi.fn() },
     transaction: { create: vi.fn() },
-    transactionItem: { create: vi.fn() },
+    transactionItem: { createMany: vi.fn() },
     itemAllocation: { createMany: vi.fn() },
     transactionPayment: { createMany: vi.fn() },
     settlement: { findFirst: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
@@ -60,7 +60,7 @@ beforeEach(() => {
   db.householdMember.update.mockResolvedValue({});
   db.category.findFirst.mockResolvedValue(null);
   db.transaction.create.mockResolvedValue({ id: "tx1" });
-  db.transactionItem.create.mockResolvedValue({ id: "item1" });
+  db.transactionItem.createMany.mockResolvedValue({ count: 1 });
   db.auditLog.create.mockResolvedValue({});
   db.mutationRequest.findUnique.mockResolvedValue(null);
   db.mutationRequest.create.mockResolvedValue({});
@@ -158,9 +158,12 @@ describe("Transaction relationship integrity", () => {
     input.payments = [{ memberId: "admin-a", amount: 70000 }, { memberId: "member-a", amount: 30001 }];
     expect((await createTransactionAction(input)).success).toBe(true);
     expect(db.transaction.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ householdId: "hA", totalAmount: 100001n }) }));
+    const createdItems = db.transactionItem.createMany.mock.calls[0][0].data;
+    expect(createdItems).toHaveLength(1);
+    const itemId = createdItems[0].id;
     expect(db.itemAllocation.createMany).toHaveBeenCalledWith({ data: [
-      { transactionItemId: "item1", memberId: "admin-a", amount: 50001n },
-      { transactionItemId: "item1", memberId: "member-a", amount: 50000n },
+      { transactionItemId: itemId, memberId: "admin-a", amount: 50001n },
+      { transactionItemId: itemId, memberId: "member-a", amount: 50000n },
     ] });
     const transactionId = db.transaction.create.mock.calls[0][0].data.id;
     expect(db.transactionPayment.createMany).toHaveBeenCalledWith({ data: [

@@ -1,7 +1,16 @@
 import { prisma } from "@/lib/db";
+import { cachedHouseholdQuery } from "@/lib/cache";
 import { monthBounds } from "@/lib/reporting-period";
 
 export async function getMonthlyReport(householdId: string, month: string, categoryId?: string) {
+  return cachedHouseholdQuery(
+    ["household-monthly-report", householdId, month, categoryId ?? "all"],
+    householdId,
+    () => computeMonthlyReport(householdId, month, categoryId)
+  );
+}
+
+async function computeMonthlyReport(householdId: string, month: string, categoryId?: string) {
   const period = monthBounds(month);
   const { transactions, members, categories } = await prisma.household.findUniqueOrThrow({
     relationLoadStrategy: "join",

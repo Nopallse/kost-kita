@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { cachedHouseholdQuery } from "@/lib/cache";
 import {
   calculateHouseholdBalances,
   simplifyDebts,
@@ -8,7 +9,7 @@ import {
   SimplifiedDebt,
   MemberBalancePosition,
 } from "@/lib/financial-engine";
-import { Prisma, TransactionStatus, SettlementStatus } from "@prisma/client";
+import { Prisma, SplitType, TransactionStatus, SettlementStatus } from "@prisma/client";
 
 export interface EnrichedMemberPosition extends MemberBalancePosition {
   name: string;
@@ -25,11 +26,18 @@ export interface EnrichedSimplifiedDebt extends SimplifiedDebt {
   isCurrentUserCreditor: boolean;
 }
 
+export interface SplitTotals {
+  shared: bigint;
+  personal: bigint;
+  custom: bigint;
+}
+
 export interface HouseholdBalanceData {
   report: HouseholdBalanceReport;
   enrichedPositions: EnrichedMemberPosition[];
   simplifiedDebts: EnrichedSimplifiedDebt[];
   pendingSettlementsCount: number;
+  splitTotals: SplitTotals;
 }
 
 /**
@@ -39,7 +47,11 @@ export async function getHouseholdBalanceSummary(
   householdId: string,
   currentUserId?: string
 ): Promise<HouseholdBalanceData> {
-  const rows = await readBalanceSnapshot(prisma, householdId);
+  const rows = await cachedHouseholdQuery(
+    ["household-balance-snapshot", householdId],
+    householdId,
+    () => readBalanceSnapshot(prisma, householdId)
+  );
   return buildHouseholdBalanceSummary(householdId, currentUserId, rows);
 }
 
@@ -154,7 +166,8 @@ function buildHouseholdBalanceSummary(
     ])
   );
 
-  // Map to pure DomainTransactions
+  // Map to pure DomainTransactions and accumulate split totals in a single pass
+  const splitTotals: SplitTotals = { shared: 0n, personal: 0n, custom: 0n };
   const domainTransactions: DomainTransaction[] = dbTransactions.map((tx) => ({
     id: tx.id,
     householdId: tx.householdId,
@@ -162,18 +175,23 @@ function buildHouseholdBalanceSummary(
     date: tx.date,
     status: tx.status,
     totalAmount: tx.totalAmount,
-    items: tx.items.map((item) => ({
-      id: item.id,
-      name: item.name,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      subtotal: item.subtotal,
-      splitType: item.splitType,
-      allocations: item.allocations.map((a) => ({
-        memberId: a.memberId,
-        amount: a.amount,
-      })),
-    })),
+    items: tx.items.map((item) => {
+      if (item.splitType === SplitType.SHARED) splitTotals.shared += item.subtotal;
+      else if (item.splitType === SplitType.PERSONAL) splitTotals.personal += item.subtotal;
+      else if (item.splitType === SplitType.CUSTOM) splitTotals.custom += item.subtotal;
+      return {
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+        subtotal: item.subtotal,
+        splitType: item.splitType,
+        allocations: item.allocations.map((a) => ({
+          memberId: a.memberId,
+          amount: a.amount,
+        })),
+      };
+    }),
     payments: tx.payments.map((p) => ({
       memberId: p.memberId,
       amount: p.amount,
@@ -247,6 +265,7 @@ function buildHouseholdBalanceSummary(
     enrichedPositions,
     simplifiedDebts: enrichedDebts,
     pendingSettlementsCount: pendingCount,
+    splitTotals,
   };
 }
 

@@ -34,6 +34,7 @@ export default async function HouseholdPage() {
   }
 
   const household = await prisma.household.findUniqueOrThrow({
+    relationLoadStrategy: "join",
     where: { id: currentMembership.householdId },
     include: {
       members: {

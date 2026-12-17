@@ -6,8 +6,10 @@ import { Badge } from "@/components/ui/badge";
 import { formatIDR, formatNetBalance } from "@/lib/utils";
 import { getDashboardData } from "@/lib/dashboard-service";
 import { getHouseholdContext } from "@/lib/active-household";
-import { SpendingChart } from "@/components/dashboard/spending-chart";
-import { SharedVsPersonalChart } from "@/components/dashboard/shared-vs-personal-chart";
+import {
+  LazySpendingChart as SpendingChart,
+  LazySharedVsPersonalChart as SharedVsPersonalChart,
+} from "@/components/dashboard/dashboard-charts";
 import { SettlementDialog } from "@/components/settlements/settlement-dialog";
 import {
   PlusCircle,
